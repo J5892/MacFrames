@@ -65,3 +65,7 @@ None of these need a permission or touch your own pairing, except `real.js`.
 ## Credits
 
 The protocol and its rules for resizing and hidden panels are from utrack's [KWin Window Stream](https://github.com/utrack/kwin-window-stream) (MIT). The headset app's decoder is cut down from Frametop's (MIT, `headset/LICENSE-frametop`). Raising one window by its number follows [Frame Control](https://github.com/saphid/frame-control)'s Mac view (MIT).
+
+## License
+
+MIT, see `LICENSE`. `headset/decoder.h` is based on code from Frametop, also MIT, with its own notice in `headset/LICENSE-frametop`.
