@@ -1,0 +1,181 @@
+// The Mac's app windows, and the ids the headset knows them by.
+import AppKit
+import ApplicationServices
+
+@_silgen_name("_AXUIElementGetWindow")
+private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+struct WindowInfo {
+    var id: CGWindowID
+    var pid: pid_t
+    var app: String
+    var title: String
+    var frame: CGRect        // points, from the main display's top left, as CGEvent has it
+    var layer: Int
+    var alpha: Double
+    var onScreen: Bool
+
+    init?(_ d: [String: Any]) {
+        guard let id = d[kCGWindowNumber as String] as? CGWindowID, let pid = d[kCGWindowOwnerPID as String] as? pid_t,
+              let bounds = d[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+        self.id = id; self.pid = pid; self.frame = frame
+        app = d[kCGWindowOwnerName as String] as? String ?? ""
+        title = d[kCGWindowName as String] as? String ?? ""
+        layer = d[kCGWindowLayer as String] as? Int ?? 0
+        alpha = d[kCGWindowAlpha as String] as? Double ?? 1
+        onScreen = d[kCGWindowIsOnscreen as String] as? Bool ?? false
+    }
+
+    /// Front to back.
+    static func all(onScreen: Bool) -> [WindowInfo] {
+        let options: CGWindowListOption = onScreen ? [.optionOnScreenOnly, .excludeDesktopElements] : [.optionAll, .excludeDesktopElements]
+        return (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []).compactMap(WindowInfo.init)
+    }
+
+    static func one(_ id: CGWindowID) -> WindowInfo? {
+        (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.compactMap(WindowInfo.init).first { $0.id == id }
+    }
+
+    /// The id Frametop keeps for the window: in KWin's form, since it takes no other. The window's
+    /// number is in it, and a mark of the process it belongs to: numbers start over with a login,
+    /// and a panel kept from before must not show another window that has its number now.
+    var uuid: String { WindowInfo.uuid(id, pid: pid) }
+
+    static func uuid(_ id: CGWindowID, pid: pid_t) -> String {
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+        var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        sysctl(&mib, 4, &info, &size, nil, 0)
+        let started = info.kp_proc.p_starttime
+        var hash: UInt64 = 0xcbf29ce484222325  // FNV-1a
+        for value in [UInt64(UInt32(bitPattern: pid)), UInt64(bitPattern: Int64(started.tv_sec)), UInt64(UInt32(bitPattern: started.tv_usec))] {
+            for byte in 0..<8 { hash = (hash ^ (value >> (UInt64(byte) * 8)) & 0xff) &* 0x100000001b3 }
+        }
+        return String(format: "{%08x-4d57-8000-%04x-%012llx}", id, UInt32(hash >> 48), hash & 0xffff_ffff_ffff)
+    }
+
+    static func find(_ uuid: String) -> WindowInfo? {
+        guard let number = UInt32(uuid.trimmingCharacters(in: CharacterSet(charactersIn: "{}")).prefix(8), radix: 16),
+              let window = one(number), window.uuid == uuid.lowercased() else { return nil }
+        return window
+    }
+
+    /// The windows to offer: ordinary windows of ordinary apps. One that isn't on screen (minimized,
+    /// or on another desktop) needs a title, since apps keep many hidden windows without one.
+    static func shareable() -> [(window: WindowInfo, minimized: Bool)] {
+        let me = getpid()
+        var policies: [pid_t: Bool] = [:], minimized: [pid_t: Set<CGWindowID>] = [:]
+        return all(onScreen: false).compactMap { w in
+            guard w.layer == 0, w.alpha > 0, w.pid != me, w.frame.width >= 100, w.frame.height >= 60,
+                  w.onScreen || !w.title.isEmpty else { return nil }
+            let regular = policies[w.pid] ?? (NSRunningApplication(processIdentifier: w.pid)?.activationPolicy == .regular)
+            policies[w.pid] = regular
+            guard regular else { return nil }
+            if w.onScreen { return (w, false) }
+            let down = minimized[w.pid] ?? Set(AX.windows(w.pid).filter { AX.flag($0.element, kAXMinimizedAttribute) }.map(\.id))
+            minimized[w.pid] = down
+            return (w, down.contains(w.id))
+        }
+    }
+
+    /// The menus and pop-ups of a window's app that lie over it. macOS makes each a window of its
+    /// own, so a capture of the one window leaves them out.
+    static func popups(over target: WindowInfo, in list: [WindowInfo]) -> [WindowInfo] {
+        guard let mine = list.firstIndex(where: { $0.id == target.id }) else { return [] }
+        return list[..<mine].filter {
+            $0.pid == target.pid && $0.alpha > 0 && $0.frame.intersects(target.frame) && $0.frame.width > 4 && $0.frame.height > 4
+                && ($0.layer > 0 && $0.layer <= Int(CGWindowLevelForKey(.popUpMenuWindow)) || $0.layer == 0 && $0.title.isEmpty)
+        }
+    }
+}
+
+extension WindowInfo {
+    /// Whether another window lies over any of it. (While a window is captured, macOS keeps a tiny one
+    /// of the same app over it, its sharing indicator as it seems. That covers nothing.)
+    static func covered(_ target: WindowInfo, in list: [WindowInfo]) -> Bool {
+        guard let mine = list.firstIndex(where: { $0.id == target.id }) else { return false }
+        let me = getpid()
+        return list[..<mine].contains {
+            $0.pid != me && $0.alpha > 0 && $0.frame.intersects(target.frame)
+                && !($0.pid == target.pid && $0.frame.width <= 60 && $0.frame.height <= 24)
+        }
+    }
+}
+
+/// Two faint pixels in a corner of a display that change all the time. macOS draws a display only when
+/// something in sight on it changes, and a covered window's capture waits for that: a video behind
+/// another window came at 8 pictures a second without this, and at 57 with it. Main thread only.
+final class Ticker {
+    private var dot: NSWindow?, timer: Timer?, corner: NSPoint?
+
+    func run(on frame: CGRect, fps: Int) {
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let middle = NSPoint(x: frame.midX, y: top - frame.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(middle) }) ?? NSScreen.screens.first else { return }
+        if dot == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 2, height: 2), styleMask: .borderless, backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.level = .screenSaver
+            w.ignoresMouseEvents = true
+            w.alphaValue = 0.05
+            w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            dot = w
+            timer = Timer.scheduledTimer(withTimeInterval: 1 / Double(fps), repeats: true) { _ in
+                w.backgroundColor = w.backgroundColor == .black ? .darkGray : .black
+            }
+        }
+        guard corner != screen.frame.origin else { return }
+        corner = screen.frame.origin
+        dot?.setFrameOrigin(screen.frame.origin)
+        dot?.orderFrontRegardless()
+    }
+
+    func stop() {
+        timer?.invalidate(); timer = nil
+        dot?.orderOut(nil); dot = nil
+        corner = nil
+    }
+}
+
+/// Accessibility: what's needed to bring one window, not just its app, to the front.
+enum AX {
+    static var allowed: Bool { AXIsProcessTrusted() }
+
+    static func windows(_ pid: pid_t) -> [(id: CGWindowID, element: AXUIElement)] {
+        guard allowed else { return [] }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)  // (an app that hangs must not hang the input with it)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let elements = value as? [AXUIElement] else { return [] }
+        return elements.compactMap { e in
+            var id: CGWindowID = 0
+            return _AXUIElementGetWindow(e, &id) == .success ? (id, e) : nil
+        }
+    }
+
+    static func flag(_ element: AXUIElement, _ name: String) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success && (value as? Bool ?? false)
+    }
+
+    static func focusedWindow(_ pid: pid_t) -> CGWindowID? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success, let value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        var id: CGWindowID = 0
+        return _AXUIElementGetWindow(value as! AXUIElement, &id) == .success ? id : nil
+    }
+
+    static func raise(_ id: CGWindowID, pid: pid_t) {
+        if let w = windows(pid).first(where: { $0.id == id })?.element {
+            if flag(w, kAXMinimizedAttribute) { AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
+            AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+            AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+        }
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        NSRunningApplication(processIdentifier: pid)?.activate()
+    }
+}

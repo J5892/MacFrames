@@ -1,0 +1,52 @@
+#!/bin/bash
+# tests/headset.sh [steamos@ADDRESS]: the headset app on the headset, out of sight (gamescope draws to
+# nothing), against this build's test picture and made-up videos, with made-up keys. Pictures of what it
+# drew end up in build/headset/. Needs ./build.sh and headset/install.sh --files first.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+headset=${1:-steamos@frame.local}
+out=build/headset; rm -rf "$out"; mkdir -p "$out"
+work=$(mktemp -d); there=.cache/macframes-test
+trap 'kill $(jobs -p) 2>/dev/null; ssh "$headset" "rm -rf $there"; rm -rf "$work"' EXIT
+node tests/relay-mac.js "$work" > "$work/log" 2>&1 &
+until grep -q ready "$work/log"; do sleep .2; done
+ssh "$headset" "mkdir -p $there"
+scp -q tests/press.py "$work"/client/* "$headset:$there/"
+sizes="1728x1078 570x370 1440x2560"
+ssh "$headset" "cd $there; for s in $sizes; do ffmpeg -v error -y -f lavfi -i testsrc2=s=\$s:r=60:d=2 -vf drawbox=x=iw-6:y=ih-6:w=6:h=6:color=red:t=fill,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -c:v libx265 -x265-params aud=1:bframes=0:keyint=600:log-level=error:repeat-headers=1 -f hevc \$s.hevc; done"
+scp -q "$headset:$there/*.hevc" "$work/"
+node tests/replay.js "$work" $sizes > /dev/null 2>&1 &
+node tests/grid.js "$work" > "$work/grid" 2>&1 &
+ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:24521:127.0.0.1:24521 -R 127.0.0.1:24531:127.0.0.1:24531 -R 127.0.0.1:24541:127.0.0.1:24541 "$headset" &
+until grep -q ready "$work/grid"; do sleep .2; done; sleep 1.5
+ssh "$headset" 'bash -s' <<'END'
+cd ~/.cache/macframes-test
+export A="--host 127.0.0.1 --keys $PWD --pin $(cat pin)" M=$HOME/.local/share/macframes/macframes
+unseen() { gamescope --backend headless -W 1920 -H 1080 -w 1920 -h 1080 -- "$@"; }
+unseen bash -c '$M $A --port 24521 --window "{00000000-4d57-8000-0000-746573747061}" --seconds 11 --shot $PWD/picture.bmp & sleep 3; python3 -I press.py; wait' > picture.txt 2>&1 &
+unseen $M $A --port 24521 --seconds 3 --shot $PWD/list.bmp > list.txt 2>&1 &
+unseen $M $A --port 24531 --window x --seconds 1.6 --shot $PWD/wide.bmp > wide.txt 2>&1 &
+unseen $M $A --port 24531 --window x --seconds 3.8 --shot $PWD/small.bmp > small.txt 2>&1 &
+unseen $M $A --port 24531 --window x --seconds 6 --shot $PWD/tall.bmp > tall.txt 2>&1 &
+# The grid, with a click on its second window and the pointer left there. (That window's process is the grid's, not ours to wait for.)
+unseen bash -c '$M $A --port 24541 --seconds 7 --shot $PWD/grid.bmp & sleep 3; python3 -I press.py click 680 250; wait' > grid.txt 2>&1 &
+wait
+pkill -f "macframes --window [{]0000000[0-9a-f]-4d57-8000-0000-000000000000" || true
+for f in *.bmp; do ffmpeg -v error -y -i $f ${f%.bmp}.png; done
+grep -hE "^(stream|drawing|hardware|macframes)" picture.txt tall.txt || true
+END
+ssh "$headset" "cat $there/grid.txt" | grep -E '^(grid|macframes|shader)' | sort | uniq -c || true
+cp "$work/grid" "$out/grid.log"
+scp -q "$headset:$there/*.png" "$out/"
+size() { [ "$(sips -g pixelWidth -g pixelHeight "$out/$1.png" | awk '/pixel/{printf "%s ", $2}')" = "$2 " ] && echo "ok    $1 is $2" || { echo "FAIL  $1 isn't $2"; bad=1; }; }
+bad=0; size picture "1280 720"; size wide "1728 1078"; size small "570 370"; size tall "1440 2560"; size grid "1360 900"
+grep -q "^grid: again" "$work/grid" && echo "ok    the grid asks again" || { echo "FAIL  the grid didn't ask again"; bad=1; }
+grep -q '"window":"{00000001-' "$work/grid" && echo "ok    a click opens its window" || { echo "FAIL  the click opened nothing"; bad=1; }
+# The clicks, wheel and keys of press.py, as they should reach the Mac. (X can lose a wheel's first notch.)
+want="button 272 1;button 272 0;button 273 1;button 273 0;button 274 1;button 274 0;button 272 1;button 272 0;scroll 0 1;scroll -1 0;scroll 1 0;"
+for k in 30 57 28 103 15 125; do want+="key $k 1;key $k 0;"; done
+want+="key 42 1;key 30 1;key 30 0;key 42 0;key 29 1;key 46 1;key 46 0;key 29 0;"
+want+="key 35 1;key 35 0;key 42 1;key 44 1;key 44 0;key 42 0;key 42 1;key 53 1;key 53 0;key 42 0;key 2 1;key 2 0;key 2 1;key 2 0;key 30 1;key 30 0;"
+got=$(sed -n 's/^headset: \(button\|key\|scroll\)/\1/p; s/^headset: \(button .*\)/\1/p; s/^headset: \(key .*\)/\1/p; s/^headset: \(scroll .*\)/\1/p' "$work/log" | sed 's/\.0000//g; s/-0$/0/; s/ -0 / 0 /' | grep -v "^scroll 0 -1$" | tr '\n' ';')
+if [ "$got" = "$want" ]; then echo "ok    input"; else echo "FAIL  input"; echo "got  $got"; echo "want $want"; bad=1; fi
+exit $bad
