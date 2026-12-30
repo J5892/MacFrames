@@ -129,8 +129,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     }
 }
 
-/// What macOS has to allow. It ties that to the exact build, unless the app is signed with a developer
-/// account: an updated app then has an entry that says it's allowed and isn't. So the app takes its own old
+/// What macOS has to allow. It ties that to who signed the app, or to the exact build if nobody did. An
+/// app that was signed another way before then has an entry that says it's allowed and isn't. So the app takes its own old
 /// entry away before it asks. (It can't give itself one.)
 enum Permission {
     /// The one for clicks and keys has had three names. (sw_vers, because macOS tells an app that was built

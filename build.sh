@@ -17,9 +17,12 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/icon.icns"
 cp LICENSE "$app/Contents/Resources/"
-# With an Apple developer account's certificate in the keychain it's signed for everyone, else for this Mac.
-identity=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
-if [ -n "$identity" ]; then codesign --force --options runtime --timestamp --sign "$identity" "$app"
+# Signed with an Apple developer account's certificate if there's one in the keychain, else with the one
+# certificate.sh makes, else for this exact build only.
+apple=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+own=$(security find-identity -p codesigning | sed -n 's/.* \([0-9A-F]\{40\}\) "MacFrames".*/\1/p' | head -1)
+if [ -n "$apple" ]; then codesign --force --options runtime --timestamp --sign "$apple" "$app"
+elif [ -n "$own" ]; then codesign --force --options runtime --timestamp=none --sign "$own" "$app"
 else codesign --force --options runtime --sign - "$app"; fi
 wait
 echo "$app"

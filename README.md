@@ -58,7 +58,7 @@ Or download **MacFrames.flatpak** from the [latest release](https://github.com/J
 | The headset can't find your Mac | Check that MacFrames is open on the Mac, that the Mac is awake, and that both are on the same network. Guest networks often keep devices apart. |
 | Windows have no picture | Allow Screen Recording: **Finish setting up…** in the Mac app's menu. |
 | Clicks and typing do nothing | Allow Accessibility (macOS 27 has other names for it, see above), in the same place. On macOS 27.3 or later, allow it for all apps: with **Choose Apps**, clicks only work in the apps you pick. |
-| It worked until you updated the Mac app | macOS asks for both permissions again after each update. |
+| It worked until you updated the Mac app | Allow both permissions again, in the same place. macOS wants that once for the update to 0.4.4, and not for later ones. |
 | Only some windows fail | Hold Option while you open the Mac app's menu and choose **Offer a test picture**. If that window works in the headset, the connection is fine. |
 
 The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.var/app/io.github.j5892.MacFrames/cache/macframes.log` on the headset.
