@@ -81,6 +81,7 @@ A headset that was paired this way needs no code for MacFrames: it gets a pairin
 
 - `defaults write io.github.j5892.macframes scale 1.5` sends more pixels for each point (0.5 to 3).
 - On the headset, `~/.config/macframes/mac.conf` has the Mac's `host=`, `port=` and `pin=`.
+- Hold Option while opening the Mac app's menu for **Offer a test picture**: a made-up window in the headset's grid, which needs no permission. If it works and a real window doesn't, look at the Mac's permissions.
 - Logs: `~/Library/Logs/MacFrames/macframes.log` on the Mac, `~/.var/app/io.github.j5892.MacFrames/cache/macframes.log` on the headset (`~/.cache/macframes.log` without Flatpak).
 
 ## Tests

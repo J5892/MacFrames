@@ -152,7 +152,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add("Forget \(headset.name)", #selector(forget(_:)))
             menu.items.last?.representedObject = headset.cert
         }
-        add("Offer a test picture", #selector(togglePattern), on: server.options.pattern)
+        // (for finding out what's wrong, so it's only there with Option held, or while it's on)
+        if server.options.pattern || NSEvent.modifierFlags.contains(.option) { add("Offer a test picture", #selector(togglePattern), on: server.options.pattern) }
         menu.addItem(.separator())
         add("Open at login", #selector(toggleLogin), on: Login.on)
         add("About MacFrames", #selector(about))
