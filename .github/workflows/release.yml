@@ -17,5 +17,5 @@ jobs:
           git clone -q --depth 1 --branch "files-$TAG" "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" files
           cd files
           sha256sum -c SHA256SUMS
-          gh release create "$TAG" --verify-tag --title "MacFrames ${TAG#v}" --notes-file NOTES.md MacFrames-mac.zip MacFrames.flatpak headset.sh SHA256SUMS
+          gh release create "$TAG" --verify-tag --title "MacFrames ${TAG#v}" --notes-file NOTES.md MacFrames.dmg MacFrames.flatpak headset.sh SHA256SUMS
           git push -q origin --delete "files-$TAG"

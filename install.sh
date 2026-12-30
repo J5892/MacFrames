@@ -15,4 +15,4 @@ if [ -e "$app.old" ]; then rm -r "$app.old"; fi
 tccutil reset ScreenCapture io.github.j5892.macframes >/dev/null || true
 tccutil reset Accessibility io.github.j5892.macframes >/dev/null || true
 open "$app"
-echo "Opened. Now click its menu bar icon (two overlapping windows) and allow both permissions."
+echo "Opened. Its window has what is left: both permissions, and pairing."

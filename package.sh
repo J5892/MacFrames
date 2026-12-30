@@ -6,7 +6,8 @@ cd "$(dirname "$0")"
 ./build.sh
 [ "${1:-}" = --mac ] || headset/flatpak.sh "$@"
 rm -rf build/release; mkdir -p build/release
-ditto -c -k --keepParent build/MacFrames.app build/release/MacFrames-mac.zip
+./dmg.sh
+cp build/MacFrames.dmg build/release/
 cp headset/get.sh build/release/headset.sh
 [ ! -f build/MacFrames.flatpak ] || cp build/MacFrames.flatpak build/release/
 (cd build/release && shasum -a 256 * > SHA256SUMS && cat SHA256SUMS)

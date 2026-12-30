@@ -22,6 +22,11 @@ while let a = arguments.popFirst() {
     case "--own-port": options.ownPort = arguments.popFirst().flatMap(UInt16.init) ?? options.ownPort
     case "--own": options.own = arguments.popFirst()
     case "--scale": options.scale = arguments.popFirst().flatMap(Double.init) ?? 1
+    case "--picture-of-setup":   // for the tests: draws the setup window to a file, with nothing on screen
+        guard let path = arguments.popFirst() else { exit(2) }
+        _ = NSApplication.shared
+        SetupWindow(Server(options)) {}.picture(to: path)
+        exit(0)
     case "--windows":
         for (w, minimized) in WindowInfo.shareable() { print(w.uuid, w.app, "\(Int(w.frame.width))x\(Int(w.frame.height))", w.onScreen ? "" : minimized ? "minimized" : "elsewhere", w.title) }
         exit(0)
@@ -33,24 +38,75 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let server: Server
     var item: NSStatusItem?
     private lazy var pairWindow = PairWindow(server)
+    private lazy var setup = SetupWindow(server) { [weak self] in self?.pairWindow.show() }
 
     init(_ server: Server) { self.server = server }
 
     func applicationDidFinishLaunching(_: Notification) {
         if !headless {
+            guard inItsPlace(), alone() else { return NSApp.terminate(nil) }
+            NSApp.mainMenu = mainMenu()
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            item.button?.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: "MacFrames")
+            item.button?.image = Icon.menuBar(busy: false)
             item.menu = NSMenu()
             item.menu?.delegate = self
             self.item = item
             server.onChange = { [weak self] in
                 guard let self else { return }
-                self.item?.button?.appearsDisabled = !self.server.sessions.contains { $0.kind == .stream }
+                self.item?.button?.image = Icon.menuBar(busy: self.server.sessions.contains { $0.kind == .stream })
             }
         }
         log("started: Screen Recording \(CGPreflightScreenCaptureAccess() ? "allowed" : "not allowed"), Accessibility \(AX.allowed ? "allowed" : "not allowed")")
         server.start()
+        if !headless, !SetupWindow.done || !UserDefaults.standard.bool(forKey: "welcomed") {
+            UserDefaults.standard.set(true, forKey: "welcomed")
+            setup.show()
+        }
         if headless, options.own != nil { readCommands() }
+    }
+
+    /// Opened again while it runs, as from Applications: there's no other sign of it than in the menu bar.
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows: Bool) -> Bool { if !headless { setup.show() }; return false }
+
+    /// In the disk image, or where macOS runs a download that wasn't moved, permissions wouldn't last.
+    private func inItsPlace() -> Bool {
+        let path = Bundle.main.bundlePath
+        guard path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") else { return true }
+        let say = NSAlert()
+        say.messageText = "Move MacFrames to Applications first"
+        say.informativeText = "Drag MacFrames to the Applications folder, then open it there."
+        NSApp.activate(ignoringOtherApps: true)
+        say.runModal()
+        return false
+    }
+
+    /// Two copies would want the same port, so an older one makes way.
+    private func alone() -> Bool {
+        let others = { NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").filter { $0 != .current } }
+        guard let other = others().first else { return true }
+        let ask = NSAlert()
+        ask.messageText = "Another copy of MacFrames is open"
+        ask.informativeText = "It's in \(other.bundleURL?.deletingLastPathComponent().path ?? "another folder"). Windows it shows in the headset close when it quits."
+        ask.addButton(withTitle: "Quit That One"); ask.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard ask.runModal() == .alertFirstButtonReturn else { return false }
+        others().forEach { $0.terminate() }
+        for _ in 0..<50 where !others().isEmpty { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        return others().isEmpty
+    }
+
+    /// Only seen while a window is open, but its keys (paste, close, quit) work in every window.
+    private func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        func menu(_ title: String, _ items: [(String, Selector, String)]) {
+            let m = NSMenu(title: title)
+            for (name, action, key) in items { m.addItem(withTitle: name, action: action, keyEquivalent: key) }
+            let item = NSMenuItem(); item.submenu = m; bar.addItem(item)
+        }
+        menu("MacFrames", [("About MacFrames", #selector(about), ""), ("Hide MacFrames", #selector(NSApplication.hide(_:)), "h"), ("Quit MacFrames", #selector(NSApplication.terminate(_:)), "q")])
+        menu("Edit", [("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
+        menu("Window", [("Close", #selector(NSWindow.performClose(_:)), "w"), ("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")])
+        return bar
     }
 
     /// For the tests, in the window's place: "pair", "code 123456", "close" and "forget", a line each.
@@ -90,9 +146,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(!server.problem.isEmpty ? server.problem : streams > 0 ? "\(streams) window\(streams == 1 ? "" : "s") in the headset"
             : server.paired == 0 ? "Pair a headset first" : "Ready for the headset")
         menu.addItem(.separator())
-        if !CGPreflightScreenCaptureAccess() { add("Allow Screen Recording…", #selector(allowScreen)) }
-        if !AX.allowed { add("Allow Accessibility…", #selector(allowInput)) }
-        if !CGPreflightScreenCaptureAccess() { add("Reopen after allowing", #selector(reopen)) }
+        add(SetupWindow.done ? "Setup…" : "Finish setting up…", #selector(showSetup))
         add("Pair a headset…", #selector(pair))
         for headset in server.own.headsets {
             add("Forget \(headset.name)", #selector(forget(_:)))
@@ -100,13 +154,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add("Offer a test picture", #selector(togglePattern), on: server.options.pattern)
         menu.addItem(.separator())
+        add("Open at login", #selector(toggleLogin), on: Login.on)
+        add("About MacFrames", #selector(about))
         add("Quit MacFrames", #selector(quit))
     }
 
-    @objc func allowScreen() {
-        if !CGRequestScreenCaptureAccess() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
+    @objc func showSetup() { setup.show() }
+    @objc func toggleLogin() { Login.toggle() }
+    @objc func about() {
+        NSApp.activate(ignoringOtherApps: true)
+        let link = NSAttributedString(string: "github.com/J5892/MacFrames", attributes: [.link: URL(string: "https://github.com/J5892/MacFrames")!, .font: NSFont.systemFont(ofSize: 11)])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: link])
     }
-    @objc func allowInput() { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
     @objc func togglePattern() {
         server.options.pattern.toggle()
         UserDefaults.standard.set(server.options.pattern, forKey: "testPicture")
@@ -121,7 +180,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         if ask.runModal() == .alertFirstButtonReturn { server.forget(headset) }
     }
-    @objc func reopen() {
+    static func reopen() {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
         task.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]

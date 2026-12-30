@@ -9,7 +9,7 @@ tag=v$(plutil -extract CFBundleShortVersionString raw Info.plist)
 [ "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)" ] || { echo "Push main first."; exit 1; }
 (cd build/release && shasum -a 256 -c SHA256SUMS)
 index=$(mktemp -u); trap 'rm -f "$index"' EXIT
-for f in build/release/{MacFrames-mac.zip,MacFrames.flatpak,headset.sh,SHA256SUMS} NOTES.md; do
+for f in build/release/{MacFrames.dmg,MacFrames.flatpak,headset.sh,SHA256SUMS} NOTES.md; do
     GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$(git hash-object -w "$f"),$(basename "$f")"
 done
 files=$(git commit-tree "$(GIT_INDEX_FILE=$index git write-tree)" -m "Files of $tag")

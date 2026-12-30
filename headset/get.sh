@@ -22,6 +22,6 @@ main() {
     flatpak info --user "$id" >/dev/null
     echo
     echo "MacFrames is installed. Open it from SteamVR's \"Launch a program\" menu."
-    echo "On the Mac, choose \"Pair a headset...\" in MacFrames' menu and type the code the headset shows."
+    echo "On the Mac, click Pair in MacFrames' window and type the code the headset shows."
 }
 main "$@"

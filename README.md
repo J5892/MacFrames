@@ -17,9 +17,9 @@ It was made on macOS 15.3 with one headset. Other setups are untested.
 
 **On the Mac**
 
-1. Download `MacFrames-mac.zip` from [Releases](https://github.com/J5892/MacFrames/releases/latest), open it, and move MacFrames to Applications.
+1. Download `MacFrames.dmg` from [Releases](https://github.com/J5892/MacFrames/releases/latest), open it, and drag MacFrames to Applications.
 2. Open it. macOS stops it the first time, because the app isn't notarized by Apple. Go to System Settings > Privacy & Security, scroll down and click **Open Anyway**.
-3. Click its menu bar icon (two overlapping windows) and allow Screen Recording and Accessibility.
+3. Its window has the rest: allow Screen Recording and Accessibility, and pair your headset. Later it's in the menu bar, as a small headset.
 
 **In the headset**, either way:
 
@@ -32,9 +32,9 @@ It was made on macOS 15.3 with one headset. Other setups are untested.
 
 Neither needs a password or SSH. The first install also brings the Flatpak runtime it uses from Flathub (770 MB on disk), unless another app already did.
 
-**Pair them, once:** choose **Pair a headset…** in the Mac's menu, open **MacFrames** from SteamVR's "Launch a program" menu, and type the code it shows into the Mac.
+**Pair them, once:** click **Pair…** in the Mac app's window, open **MacFrames** from SteamVR's "Launch a program" menu, and type the code it shows into the Mac.
 
-**Update** by doing the same again. After a Mac update, macOS wants both permissions again: if they look allowed but don't work, remove MacFrames from both lists in Privacy & Security and allow it anew.
+**Update** by doing the same again. After a Mac update, macOS wants both permissions again. The app's window asks for them.
 
 **Remove** it from the headset with `flatpak uninstall --user --delete-data io.github.j5892.MacFrames`, and its pairing with `rm -r ~/.config/macframes`. On the Mac, delete MacFrames from Applications and `~/Library/Application Support/MacFrames`.
 
@@ -46,6 +46,8 @@ The headset app is built on a headset, over SSH from the Mac, with what SteamOS 
 
 - `headset/flatpak.sh steamos@ADDRESS` makes the Flatpak, `build/MacFrames.flatpak`.
 - `headset/install.sh steamos@ADDRESS` puts it there without Flatpak, for quick changes. `--remove` takes that off again.
+
+`./dmg.sh` packs the Mac app in its disk image. With a Developer ID certificate in the keychain it's signed with that and notarized. `art/draw.sh` draws the icons again.
 
 `./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`, and `./release.sh` publishes it with the notes in `NOTES.md`.
 
@@ -74,7 +76,6 @@ A headset that was paired this way needs no code for MacFrames: it gets a pairin
 - Installed without Flatpak, the headset app can lose the libraries it was built with to a SteamOS update. It notices, and builds itself again when it's opened.
 - The Mac app isn't signed with an Apple developer account, so macOS asks for both permissions again after each update.
 - The Flatpak may use all of the headset's devices, because no narrower permission has the video decoder.
-- It doesn't open by itself at login.
 
 ## Settings and logs
 
