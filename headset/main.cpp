@@ -87,6 +87,12 @@ public:
         picture = std::move(newest);
         newest = {};
         fresh = false;
+        // (said here, not when it was decoded: until now the pointer's place was in the old picture)
+        if (const std::pair size{picture.width, picture.height}; size != told) {
+            told = size;
+            commands.push_back("size " + std::to_string(size.first) + " " + std::to_string(size.second));
+            poke();
+        }
         return true;
     }
     void done(const Picture &picture) {
@@ -112,6 +118,7 @@ private:
     std::vector<std::pair<uint64_t, int>> returned;
     Picture newest;
     bool fresh = false, live = false;
+    std::pair<int, int> told{0, 0};     // the size the Mac counts the pointer's place from
     std::string message = "Connecting to your Mac…", name;
     std::atomic<bool> stopping{false}, restart{false};
     uint64_t stream = 0;
@@ -144,7 +151,7 @@ private:
         }
     }
 
-    void commandsGone() { std::lock_guard hold(lock); commands.clear(); live = false; }
+    void commandsGone() { std::lock_guard hold(lock); commands.clear(); live = false; told = {0, 0}; }
     void drain() { uint64_t n; while (::read(wake, &n, sizeof n) > 0) {} }
 
     void play() {
@@ -265,7 +272,7 @@ private:
 
     void shown(Picture &&picture) {   // (with the lock held)
         newest = std::move(picture);
-        if (!live) commands.push_back("size " + std::to_string(newest.width) + " " + std::to_string(newest.height)), commands.push_back("attention focused");
+        if (!live) commands.push_back("attention focused");
         live = true;
         message.clear();
         if (!fresh) tell();

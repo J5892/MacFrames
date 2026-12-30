@@ -7,10 +7,13 @@ const units = f => {
   return at.map((a, i) => b.subarray(a, at[i + 1]))
 }
 const films = sizes.map(s => ({ size: s.split('x').map(Number), units: units(`${dir}/${s}.hevc`) }))
+let connections = 0
 const packet = (type, body) => { const h = Buffer.alloc(5); h.write(type); h.writeUInt32BE(body.length, 1); return Buffer.concat([h, body]) }
 tls.createServer({ cert: fs.readFileSync(`${dir}/host.pem`), key: fs.readFileSync(`${dir}/host.key`) }, async s => {
   let open = true
-  s.on('error', () => {}); s.on('close', () => open = false); s.on('data', d => console.log('headset:', d.toString('latin1').replace(/[^ -~]+/g, ' ')))
+  s.on('error', () => {}); s.on('close', () => open = false); const n = ++connections
+  let rest = Buffer.alloc(0)
+  s.on('data', d => { for (rest = Buffer.concat([rest, d]); rest.length >= 5 && rest.length >= 5 + rest.readUInt32BE(1); rest = rest.subarray(5 + rest.readUInt32BE(1))) console.log(`${n}: ${rest.subarray(5, 5 + rest.readUInt32BE(1))}`) })
   for (const { size: [width, height], units } of films) {
     s.write(packet('J', Buffer.from(JSON.stringify({ version: 1, codec: 'hevc', width, height, audio: false, window: { id: 'x', app: 'Replay' } }))))
     for (const u of units) { if (!open) return; s.write(packet('V', u)); await new Promise(r => setTimeout(r, 16)) }

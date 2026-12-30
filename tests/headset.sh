@@ -16,7 +16,7 @@ scp -q tests/press.py "$work"/client/* "$headset:$there/"
 sizes="1728x1078 570x370 1440x2560"
 ssh "$headset" "cd $there; for s in $sizes; do ffmpeg -v error -y -f lavfi -i testsrc2=s=\$s:r=60:d=2 -vf drawbox=x=iw-6:y=ih-6:w=6:h=6:color=red:t=fill,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -c:v libx265 -x265-params aud=1:bframes=0:keyint=600:log-level=error:repeat-headers=1 -f hevc \$s.hevc; done"
 scp -q "$headset:$there/*.hevc" "$work/"
-node tests/replay.js "$work" $sizes > /dev/null 2>&1 &
+node tests/replay.js "$work" $sizes > "$work/replay" 2>&1 &
 node tests/grid.js "$work" > "$work/grid" 2>&1 &
 ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:24521:127.0.0.1:24521 -R 127.0.0.1:24531:127.0.0.1:24531 -R 127.0.0.1:24541:127.0.0.1:24541 "$headset" &
 until grep -q ready "$work/grid"; do sleep .2; done; sleep 1.5
@@ -46,6 +46,10 @@ cp "$work/grid" "$out/grid.log"
 scp -q "$headset:$there/*.png" "$out/"
 size() { [ "$(sips -g pixelWidth -g pixelHeight "$out/$1.png" | awk '/pixel/{printf "%s ", $2}')" = "$2 " ] && echo "ok    $1 is $2" || { echo "FAIL  $1 isn't $2"; bad=1; }; }
 bad=0; size picture "1280 720"; size wide "1728 1078"; size small "570 370"; size tall "1440 2560"; size grid "1360 900"
+# The Mac counts the pointer's place from the last size it was told, so a window that changes says each new one.
+told=$(for n in 1 2 3 4 5 6 7 8; do sed -n "s/^$n: size //p" "$work/replay" | tr '\n' ';'; echo; done)
+all=$(for s in $sizes; do printf '%s;' "${s/x/ }"; done)
+grep -qxF "$all" <<< "$told" && echo "ok    the Mac is told of each new size" || { echo "FAIL  the Mac isn't told of each new size:" $told; bad=1; }
 grep -q "^grid: again" "$work/grid" && echo "ok    the grid asks again" || { echo "FAIL  the grid didn't ask again"; bad=1; }
 grep -q '"window":"{00000001-' "$work/grid" && echo "ok    a click opens its window" || { echo "FAIL  the click opened nothing"; bad=1; }
 ssh "$headset" "cat $there/mark" > "$out/mark"
