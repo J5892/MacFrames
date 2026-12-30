@@ -20,6 +20,14 @@ swiftc "${flags[@]}" Sources/*.swift -o "$app/Contents/MacOS/macframes"
 swiftc "${flags[@]}" tests/decode.swift -o build/decode &
 swiftc "${flags[@]}" tests/target.swift -o build/target &
 cp Info.plist "$app/Contents/Info.plist"
+# The icon, in the sizes macOS wants.
+icons=build/icon.iconset; mkdir -p "$icons" "$app/Contents/Resources"
+for size in 16 32 128; do
+  sips -z $size $size headset/icon.png --out "$icons/icon_${size}x$size.png" >/dev/null
+  sips -z $((size * 2)) $((size * 2)) headset/icon.png --out "$icons/icon_${size}x$size@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$app/Contents/Resources/icon.icns"
+cp LICENSE "$app/Contents/Resources/"
 codesign --force --sign - "$app"
 wait
 echo "$app"

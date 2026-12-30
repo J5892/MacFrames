@@ -1,10 +1,11 @@
 #!/bin/bash
-# tests/headset.sh [steamos@ADDRESS]: the headset app on the headset, out of sight (gamescope draws to
+# tests/headset.sh [--flatpak] [steamos@ADDRESS]: the headset app on the headset, out of sight (gamescope draws to
 # nothing), against this build's test picture and made-up videos, with made-up keys. Pictures of what it
-# drew end up in build/headset/. Needs ./build.sh and headset/install.sh --files first.
+# drew end up in build/headset/. Needs ./build.sh and headset/install.sh --files first,
+# or with --flatpak, the Flatpak installed there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-headset=${1:-steamos@frame.local}
+. tests/which.sh
 out=build/headset; rm -rf "$out"; mkdir -p "$out"
 work=$(mktemp -d); there=.cache/macframes-test
 trap 'kill $(jobs -p) 2>/dev/null; ssh "$headset" "rm -rf $there"; rm -rf "$work"' EXIT
@@ -19,9 +20,9 @@ node tests/replay.js "$work" $sizes > /dev/null 2>&1 &
 node tests/grid.js "$work" > "$work/grid" 2>&1 &
 ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:24521:127.0.0.1:24521 -R 127.0.0.1:24531:127.0.0.1:24531 -R 127.0.0.1:24541:127.0.0.1:24541 "$headset" &
 until grep -q ready "$work/grid"; do sleep .2; done; sleep 1.5
-ssh "$headset" 'bash -s' <<'END'
+ssh "$headset" "export M='$app'; bash -s" <<'END'
 cd ~/.cache/macframes-test
-export A="--host 127.0.0.1 --keys $PWD --pin $(cat pin)" M=$HOME/.local/share/macframes/macframes
+export A="--host 127.0.0.1 --keys $PWD --pin $(cat pin)"
 unseen() { gamescope --backend headless -W 1920 -H 1080 -w 1920 -h 1080 -- "$@"; }
 unseen bash -c '$M $A --port 24521 --window "{00000000-4d57-8000-0000-746573747061}" --seconds 11 --shot $PWD/picture.bmp & sleep 3; python3 -I press.py; wait' > picture.txt 2>&1 &
 unseen $M $A --port 24521 --seconds 3 --shot $PWD/list.bmp > list.txt 2>&1 &
@@ -30,8 +31,13 @@ unseen $M $A --port 24531 --window x --seconds 3.8 --shot $PWD/small.bmp > small
 unseen $M $A --port 24531 --window x --seconds 6 --shot $PWD/tall.bmp > tall.txt 2>&1 &
 # The grid, with a click on its second window and the pointer left there. (That window's process is the grid's, not ours to wait for.)
 unseen bash -c '$M $A --port 24541 --seconds 7 --shot $PWD/grid.bmp & sleep 3; python3 -I press.py click 680 250; wait' > grid.txt 2>&1 &
+# A window, and a grid that's another start of the app: it knows of the window, and leaves the panels' edges as they are when it closes first.
+unseen bash -c '$M $A --port 24531 --window "{00000003-4d57-8000-0000-000000000000}" --seconds 8 --shot $PWD/other.bmp & sleep 2
+    $M $A --port 24541 --seconds 3 --shot $PWD/second.bmp; echo "edges: one closed"; wait' > second.txt 2>&1 &
 wait
-pkill -f "macframes --window [{]0000000[0-9a-f]-4d57-8000-0000-000000000000" || true
+ffmpeg -v error -y -i second.bmp -vf crop=2:2:250:470 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | head -1 > mark
+grep -a "^edges" second.txt | tr '\n' ';' >> mark
+pkill -f "macframes(-app)? --window [{]0000000[0-9a-f]-4d57-8000-0000-000000000000" || true
 for f in *.bmp; do ffmpeg -v error -y -i $f ${f%.bmp}.png; done
 grep -hE "^(stream|drawing|hardware|macframes)" picture.txt tall.txt || true
 END
@@ -42,6 +48,9 @@ size() { [ "$(sips -g pixelWidth -g pixelHeight "$out/$1.png" | awk '/pixel/{pri
 bad=0; size picture "1280 720"; size wide "1728 1078"; size small "570 370"; size tall "1440 2560"; size grid "1360 900"
 grep -q "^grid: again" "$work/grid" && echo "ok    the grid asks again" || { echo "FAIL  the grid didn't ask again"; bad=1; }
 grep -q '"window":"{00000001-' "$work/grid" && echo "ok    a click opens its window" || { echo "FAIL  the click opened nothing"; bad=1; }
+ssh "$headset" "cat $there/mark" > "$out/mark"
+read -r r g b _ < "$out/mark"; [ "$g" -gt $((r + 40)) ] && echo "ok    a later start knows which windows are open" || { echo "FAIL  a later start doesn't know which windows are open"; bad=1; }
+grep -q "^edges: clear;edges: clear;edges: one closed;edges: black again;$" "$out/mark" && echo "ok    the panels' edges are clear until the last one closes" || { echo "FAIL  the panels' edges"; cat "$out/mark"; bad=1; }
 # The clicks, wheel and keys of press.py, as they should reach the Mac. (X can lose a wheel's first notch.)
 want="button 272 1;button 272 0;button 273 1;button 273 0;button 274 1;button 274 0;button 272 1;button 272 0;scroll 0 1;scroll -1 0;scroll 1 0;"
 for k in 30 57 28 103 15 125; do want+="key $k 1;key $k 0;"; done

@@ -136,7 +136,7 @@ private:
     }
 
     void show(std::vector<Listed> found, const std::string &why) {
-        auto panels = running();
+        auto panels = running(found);
         { std::lock_guard hold(lock); trouble = found.empty() ? "There are no windows open on your Mac" : ""; note = why; windows = std::move(found); open = std::move(panels); }
         tell();
     }
@@ -268,7 +268,9 @@ private:
             if (!error.empty()) throw Trouble(error);
             if (all) show(std::move(found), why);
             if (!round) continue;
-            auto panels = running();
+            std::vector<Listed> listed;
+            { std::lock_guard hold(lock); listed = windows; }
+            auto panels = running(listed);
             { std::lock_guard hold(lock); open = std::move(panels); if (!windows.empty()) trouble.clear(); }
             tell();
             if (!options.mac.own) { move(); if (options.mac.own) return; }
@@ -277,20 +279,11 @@ private:
         }
     }
 
-    // The windows that have a panel: each is a process with its id.
-    static std::set<std::string> running() {
+    // Those that have a panel: each is a process of its own.
+    static std::set<std::string> running(const std::vector<Listed> &windows) {
         std::set<std::string> ids;
-        std::error_code none;
-        for (const auto &e : std::filesystem::directory_iterator("/proc", none)) {
-            if (!isdigit(static_cast<unsigned char>(e.path().filename().string()[0]))) continue;
-            std::ifstream f(e.path() / "cmdline", std::ios::binary);
-            std::string word, before;
-            for (bool first = true; std::getline(f, word, '\0'); first = false, before = word) {
-                if (first && word.find("macframes") == std::string::npos) break;
-                if (before == "--window") { ids.insert(word); break; }
-            }
-        }
-        return ids;
+        for (const Listed &w : windows) ids.insert(w.id);
+        return session::running(ids);
     }
 };
 

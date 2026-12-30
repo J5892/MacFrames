@@ -29,6 +29,7 @@ extern "C" {
 #include "decoder.h"
 #include "keys.h"
 #include "own.h"
+#include "session.h"
 
 using Clock = std::chrono::steady_clock;
 static double now() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
@@ -297,10 +298,12 @@ static TTF_Font *font(float size, bool bold = false) {
     TTF_Font *&f = kept[{size, bold}];
     if (!f) {
         const std::string style = bold ? "Bold" : "Regular";
-        for (const std::string &path : {"/usr/share/fonts/noto/NotoSans-" + style + ".ttf", "/usr/share/fonts/TTF/DejaVuSans" + std::string(bold ? "-Bold" : "") + ".ttf"})
+        // (a Flatpak has the headset's own fonts in /run/host/fonts, and DejaVu in another place)
+        const std::string dejaVu = "DejaVuSans" + std::string(bold ? "-Bold" : "") + ".ttf";
+        for (const std::string &path : {"/usr/share/fonts/noto/NotoSans-" + style + ".ttf", "/run/host/fonts/noto/NotoSans-" + style + ".ttf", "/usr/share/fonts/TTF/" + dejaVu, "/usr/share/fonts/dejavu/" + dejaVu})
             if (!f) f = TTF_OpenFont(path.c_str(), size);
         // The rest of the world's writing, for windows' titles.
-        for (const char *more : {"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto/NotoColorEmoji.ttf"})
+        for (const char *more : {"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/run/host/fonts/noto-cjk/NotoSansCJK-Regular.ttc"})
             if (f) if (TTF_Font *other = TTF_OpenFont(more, size)) TTF_AddFallbackFont(f, other);
         if (!f) throw Trouble(std::string("no font: ") + SDL_GetError(), true);
     }
@@ -546,8 +549,9 @@ static int show() {
             case SDL_EVENT_MOUSE_WHEEL: {
                 x = e.wheel.mouse_x, y = e.wheel.mouse_y;
                 place();
+                static const bool leftIsPositive = SDL_GetVersion() < SDL_VERSIONNUM(3, 4, 6);   // (a mistake it had on X)
                 char c[64];
-                std::snprintf(c, sizeof c, "scroll %.4f %.4f", -double(e.wheel.x), -double(e.wheel.y));   // (on X, SDL's left is positive)
+                std::snprintf(c, sizeof c, "scroll %.4f %.4f", leftIsPositive ? -double(e.wheel.x) : double(e.wheel.x), -double(e.wheel.y));
                 stream.command(c);
                 break;
             }
@@ -614,31 +618,9 @@ static int show() {
 // only while there are windows of this app. (Its other way out, a panel in the window's own shape,
 // puts the pointer in the wrong place: it reckons with a 16:9 one.)
 static void clearEdges(bool on) {
-    if (!getenv("GAMESCOPE_WAYLAND_DISPLAY")) return;
-    const pid_t child = fork();
-    if (child == 0) {
-        const int none = open("/dev/null", O_RDWR);
-        dup2(none, 0), dup2(none, 1), dup2(none, 2);
-        alarm(3);
-        execlp("gamescopectl", "gamescopectl", "vr_transparent_backing", on ? "1" : "0", static_cast<char *>(nullptr));
-        _exit(127);
-    }
-    int how = 0;
-    if (child > 0) waitpid(child, &how, 0);
-    if (how) say("gamescope didn't take vr_transparent_backing: the panels keep their black edges");
-}
-
-// Whether this is the last of this app's processes on this display.
-static bool alone() {
-    std::error_code none;
-    const std::string me = std::filesystem::read_symlink("/proc/self/exe", none).string();
-    for (const auto &e : std::filesystem::directory_iterator("/proc", none)) {
-        const std::string pid = e.path().filename().string();
-        if (!isdigit(static_cast<unsigned char>(pid[0])) || std::atoi(pid.c_str()) == getpid()) continue;
-        std::error_code gone;
-        if (std::filesystem::read_symlink(e.path() / "exe", gone).string() == me) return false;
-    }
-    return true;
+    if (session::env("GAMESCOPE_WAYLAND_DISPLAY").empty()) return;
+    if (session::Gamescope().set("vr_transparent_backing", on ? "1" : "0")) say(on ? "edges: clear" : "edges: black again");
+    else say("gamescope didn't take vr_transparent_backing: the panels keep their black edges");
 }
 
 int main(int argc, char **argv) {
@@ -667,9 +649,10 @@ int main(int argc, char **argv) {
         SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
         SDL_SetHint(SDL_HINT_APP_ID, "macframes");
         if (!SDL_Init(SDL_INIT_VIDEO) || !TTF_Init()) throw Trouble(std::string("no display: ") + SDL_GetError());
+        session::begin(options.window);
         clearEdges(true);
         const int code = options.window.empty() ? pick(argv[0]) : show();
-        if (alone()) clearEdges(false);
+        if (session::alone()) clearEdges(false);
         std::fflush(nullptr);
         _exit(code);   // (OpenGL and SDL have nothing to save, and their way out can hang)
     } catch (const Trouble &t) {

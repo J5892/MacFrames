@@ -8,18 +8,46 @@ Not affiliated with Apple, Valve or Frametop.
 
 ## What you need
 
-- A Mac with Apple silicon, macOS 15 or later, and Xcode or its Command Line Tools
-- A Steam Frame on the same network, with SSH turned on
+- A Mac with Apple silicon and macOS 15 or later
+- A Steam Frame on the same network
 
 It was made on macOS 15.3 with one headset. Other setups are untested.
 
-## Set up
+## Install
 
-1. **On the Mac:** `./build.sh && ./install.sh`. Then click the menu bar icon (two overlapping windows) and allow Screen Recording and Accessibility.
-2. **In the headset, from the Mac:** `headset/install.sh`, or `headset/install.sh steamos@ADDRESS` if `frame.local` isn't found. It copies the app over and builds it there, with what SteamOS has already.
-3. **Pair them, once:** choose **Pair a headset…** in the Mac's menu, open **MacFrames** from "Launch a program" in the headset, and type the code it shows into the Mac.
+**On the Mac**
 
-`headset/install.sh --remove` takes it off the headset again, its pairing too. On the Mac, delete `~/Applications/MacFrames.app` and `~/Library/Application Support/MacFrames`.
+1. Download `MacFrames-mac.zip` from [Releases](https://github.com/J5892/MacFrames/releases/latest), open it, and move MacFrames to Applications.
+2. Open it. macOS stops it the first time, because the app isn't notarized by Apple. Go to System Settings > Privacy & Security, scroll down and click **Open Anyway**.
+3. Click its menu bar icon (two overlapping windows) and allow Screen Recording and Accessibility.
+
+**In the headset**, either way:
+
+- Download `MacFrames.flatpak` from [Releases](https://github.com/J5892/MacFrames/releases/latest) in a browser there and open it. Discover, SteamOS's app store, installs it.
+- Or run this in Konsole there:
+
+  ```bash
+  curl -fsSL https://github.com/J5892/MacFrames/releases/latest/download/headset.sh | sh
+  ```
+
+Neither needs a password or SSH. The first install also brings the Flatpak runtime it uses from Flathub (770 MB on disk), unless another app already did.
+
+**Pair them, once:** choose **Pair a headset…** in the Mac's menu, open **MacFrames** from SteamVR's "Launch a program" menu, and type the code it shows into the Mac.
+
+**Update** by doing the same again. After a Mac update, macOS wants both permissions again: if they look allowed but don't work, remove MacFrames from both lists in Privacy & Security and allow it anew.
+
+**Remove** it from the headset with `flatpak uninstall --user --delete-data io.github.j5892.MacFrames`, and its pairing with `rm -r ~/.config/macframes`. On the Mac, delete MacFrames from Applications and `~/Library/Application Support/MacFrames`.
+
+## Build it yourself
+
+The Mac app needs Xcode or its Command Line Tools: `./build.sh && ./install.sh` builds it and puts it in `~/Applications`.
+
+The headset app is built on a headset, over SSH from the Mac, with what SteamOS has already:
+
+- `headset/flatpak.sh steamos@ADDRESS` makes the Flatpak, `build/MacFrames.flatpak`.
+- `headset/install.sh steamos@ADDRESS` puts it there without Flatpak, for quick changes. `--remove` takes that off again.
+
+`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`.
 
 ## With Frametop
 
@@ -43,15 +71,16 @@ A headset that was paired this way needs no code for MacFrames: it gets a pairin
 - No sound.
 - The menu bar at the top of the Mac's display isn't part of any window.
 - SteamVR probably doesn't remember where a panel was: each is a new window to it.
-- A SteamOS update can change the libraries the app was built with. It notices and builds itself again when it's opened.
-- The Mac app is signed for the Mac it was built on only. macOS asks for both permissions again after each build.
+- Installed without Flatpak, the headset app can lose the libraries it was built with to a SteamOS update. It notices, and builds itself again when it's opened.
+- The Mac app isn't signed with an Apple developer account, so macOS asks for both permissions again after each update.
+- The Flatpak may use all of the headset's devices, because no narrower permission has the video decoder.
 - It doesn't open by itself at login.
 
 ## Settings and logs
 
 - `defaults write io.github.j5892.macframes scale 1.5` sends more pixels for each point (0.5 to 3).
 - On the headset, `~/.config/macframes/mac.conf` has the Mac's `host=`, `port=` and `pin=`.
-- Logs: `~/Library/Logs/MacFrames/macframes.log` on the Mac, `~/.cache/macframes.log` on the headset.
+- Logs: `~/Library/Logs/MacFrames/macframes.log` on the Mac, `~/.var/app/io.github.j5892.MacFrames/cache/macframes.log` on the headset (`~/.cache/macframes.log` without Flatpak).
 
 ## Tests
 
@@ -59,7 +88,7 @@ None of these need a permission or touch your own pairing, except `real.js`.
 
 - `node tests/run.js`: the protocol, Sunshine's pairing, the picture and a slow link, with a made-up window.
 - `node tests/pair.js`: this app's own pairing, from the headset's side.
-- `tests/headset.sh` and `tests/pairing.sh`: the headset app, out of sight on the headset, with made-up keys, windows and pictures. They need `./build.sh` and `headset/install.sh --files`.
+- `tests/headset.sh` and `tests/pairing.sh`: the headset app, out of sight on the headset, with made-up keys, windows and pictures. They need `./build.sh`, and `headset/install.sh --files` or, with `--flatpak`, the Flatpak installed there.
 - `node tests/real.js picture` and `node tests/real.js input`: a real window and the installed app. `input` takes the pointer and keyboard for half a minute.
 
 ## Credits
@@ -68,4 +97,4 @@ The protocol and its rules for resizing and hidden panels are from utrack's [KWi
 
 ## License
 
-MIT, see `LICENSE`. `headset/decoder.h` is based on code from Frametop, also MIT, with its own notice in `headset/LICENSE-frametop`.
+MIT, see `LICENSE`. The Flatpak also contains [Jansson](https://github.com/akheron/jansson) (MIT). `headset/decoder.h` is based on code from Frametop, also MIT, with its own notice in `headset/LICENSE-frametop`.

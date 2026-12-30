@@ -1,10 +1,11 @@
 #!/bin/bash
-# tests/pairing.sh [steamos@ADDRESS]: pairing between the headset app, out of sight on the headset, and this
+# tests/pairing.sh [--flatpak] [steamos@ADDRESS]: pairing between the headset app, out of sight on the headset, and this
 # build, over the real network with made-up keys: finding the Mac, a wrong code, the right one, the Mac at
-# another address, and a headset that was paired by way of Frametop. Needs ./build.sh and headset/install.sh --files.
+# another address, and a headset that was paired by way of Frametop. Needs ./build.sh and headset/install.sh --files,
+# or with --flatpak, the Flatpak installed there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-headset=${1:-steamos@frame.local}
+. tests/which.sh
 work=$(mktemp -d); there=.cache/macframes-pairing; out=build/pairing; rm -rf "$out"; mkdir -p "$out" "$work/instance-0" "$work/ft/hosts" "$work/ft/one"
 # (two commands: a shell whose own words have the folder's name would stop itself)
 gone() { ssh "$headset" "pkill -f '[m]acframes-pairing' || true"; ssh "$headset" "rm -rf $there"; }
@@ -22,7 +23,7 @@ until grep -q "for Frametop" "$work/log"; do sleep .1; done
 ssh "$headset" "mkdir -p $there/home/.local/share"; scp -qr "$work/ft" "$headset:$there/home/.local/share/frametop-stream"
 ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:14501:"$mac":24561 -R 127.0.0.1:24562:"$mac":24562 "$headset" &
 bad=0; ok() { if "${@:2}"; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; fi; }
-on() { ssh "$headset" "cd $there; export HOME=\$PWD/home APP=~steamos/.local/share/macframes/macframes; mkdir -p home2; $1"; }
+on() { ssh "$headset" "cd $there; export APP='$app' HOME=\$PWD/home; mkdir -p home2; $1"; }
 grid='timeout 40 gamescope --backend headless -W 1920 -H 1080 -w 1920 -h 1080 -- $APP'
 echo pair >&3
 on "HOME=\$PWD/home2 $grid --config \$PWD/new --port 24562 --seconds 14 --shot \$PWD/code.bmp > new.txt 2>&1 & HOME=\$PWD/home $grid --seconds 7 --shot \$PWD/moved.bmp > moved.txt 2>&1; wait" &
