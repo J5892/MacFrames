@@ -11,6 +11,10 @@ def key(code, down): T.XTestFakeKeyEvent(d, code + 8, down, 0); sync(); time.sle
 def give(code, *symbols): X.XChangeKeyboardMapping(d, code + 8, len(symbols), (c.c_ulong * len(symbols))(*symbols), 1); sync(); time.sleep(.1)
 if sys.argv[1:2] == ['click']:
     x, y = map(int, sys.argv[2:]); move(x - 40, y); move(x, y); button(1, 1); button(1, 0); time.sleep(.3); move(x + 5, y); sys.exit()
+if sys.argv[1:] == ['beside']:   # a window of 1728x1078, and where gamescope puts a laser that's beside it
+    move(800, 500)
+    for x, y in ((0, 700), (1727, 300)): move(x, y); button(1, 1); button(1, 0); button(4, 1); button(4, 0)
+    move(900, 600); button(1, 1); move(0, 650); button(1, 0); time.sleep(.3); sys.exit()   # (a drag goes there)
 move(100, 50); move(640, 360)
 for n in (1, 3, 2): button(n, 1); button(n, 0)
 button(1, 1); move(700, 400); button(1, 0)

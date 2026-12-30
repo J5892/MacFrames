@@ -17,8 +17,9 @@ sizes="1728x1078 570x370 1440x2560"
 ssh "$headset" "cd $there; for s in $sizes; do ffmpeg -v error -y -f lavfi -i testsrc2=s=\$s:r=60:d=2 -vf drawbox=x=iw-6:y=ih-6:w=6:h=6:color=red:t=fill,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -c:v libx265 -x265-params aud=1:bframes=0:keyint=600:log-level=error:repeat-headers=1 -f hevc \$s.hevc; done"
 scp -q "$headset:$there/*.hevc" "$work/"
 node tests/replay.js "$work" $sizes > "$work/replay" 2>&1 &
+PORT=24532 node tests/replay.js "$work" 1728x1078 1728x1078 1728x1078 1728x1078 > "$work/beside" 2>&1 &
 node tests/grid.js "$work" > "$work/grid" 2>&1 &
-ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:24521:127.0.0.1:24521 -R 127.0.0.1:24531:127.0.0.1:24531 -R 127.0.0.1:24541:127.0.0.1:24541 "$headset" &
+ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:24521:127.0.0.1:24521 -R 127.0.0.1:24531:127.0.0.1:24531 -R 127.0.0.1:24532:127.0.0.1:24532 -R 127.0.0.1:24541:127.0.0.1:24541 "$headset" &
 until grep -q ready "$work/grid"; do sleep .2; done; sleep 1.5
 ssh "$headset" "export M='$app'; bash -s" <<'END'
 cd ~/.cache/macframes-test
@@ -29,6 +30,7 @@ unseen $M $A --port 24521 --seconds 3 --shot $PWD/list.bmp > list.txt 2>&1 &
 unseen $M $A --port 24531 --window x --seconds 1.6 --shot $PWD/wide.bmp > wide.txt 2>&1 &
 unseen $M $A --port 24531 --window x --seconds 3.8 --shot $PWD/small.bmp > small.txt 2>&1 &
 unseen $M $A --port 24531 --window x --seconds 6 --shot $PWD/tall.bmp > tall.txt 2>&1 &
+unseen bash -c '$M $A --port 24532 --window x --seconds 6 --shot $PWD/beside.bmp & sleep 3; python3 -I press.py beside; wait' > beside.txt 2>&1 &
 # The grid, with a click on its second window and the pointer left there. (That window's process is the grid's, not ours to wait for.)
 unseen bash -c '$M $A --port 24541 --seconds 7 --shot $PWD/grid.bmp & sleep 3; python3 -I press.py click 680 250; wait' > grid.txt 2>&1 &
 # A window, and a grid that's another start of the app: it knows of the window, and leaves the panels' edges as they are when it closes first.
@@ -46,6 +48,9 @@ cp "$work/grid" "$out/grid.log"
 scp -q "$headset:$there/*.png" "$out/"
 size() { [ "$(sips -g pixelWidth -g pixelHeight "$out/$1.png" | awk '/pixel/{printf "%s ", $2}')" = "$2 " ] && echo "ok    $1 is $2" || { echo "FAIL  $1 isn't $2"; bad=1; }; }
 bad=0; size picture "1280 720"; size wide "1728 1078"; size small "570 370"; size tall "1440 2560"; size grid "1360 900"
+got=$(sed -n 's/^1: move/move/p; s/^1: button/button/p; s/^1: scroll/scroll/p' "$work/beside")
+got=$(uniq <<< "$got" | grep . | tr '\n' ';')
+[ "$got" = "move 800.0 500.0;move 900.0 600.0;button 272 1;move 0.0 650.0;button 272 0;" ] && echo "ok    a laser beside the window leaves the pointer alone" || { echo "FAIL  a laser beside the window: $got"; bad=1; }
 # The Mac counts the pointer's place from the last size it was told, so a window that changes says each new one.
 told=$(for n in 1 2 3 4 5 6 7 8; do sed -n "s/^$n: size //p" "$work/replay" | tr '\n' ';'; echo; done)
 all=$(for s in $sizes; do printf '%s;' "${s/x/ }"; done)

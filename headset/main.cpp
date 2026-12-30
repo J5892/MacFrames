@@ -527,6 +527,17 @@ static int show() {
     double report = now(), began = now(), closing = 0;
     std::string noted;
 
+    // SteamVR's panels are 16:9, and gamescope puts a laser that's on what's left of one, beside this window
+    // or above and below it, on the window's edge. That isn't meant for the window, so it's left out; the
+    // edge's own line of pixels is the price. A drag goes on out there, as it does with a mouse.
+    auto beside = [&](float x, float y) {
+        int w, h;
+        SDL_GetWindowSize(window, &w, &h);
+        if (!buttons.empty()) return false;
+        if (w * 9 < h * 16 - 16) return x <= 0 || x >= float(w - 1);
+        if (w * 9 > h * 16 + 16) return y <= 0 || y >= float(h - 1);
+        return false;
+    };
     auto place = [&] {
         moved = false;
         int w, h;
@@ -551,9 +562,10 @@ static int show() {
         for (bool some = SDL_WaitEventTimeout(&e, 200); some; some = SDL_PollEvent(&e)) {
             switch (e.type) {
             case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED: open = false; break;
-            case SDL_EVENT_MOUSE_MOTION: x = e.motion.x, y = e.motion.y, moved = true; break;
-            case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: x = e.button.x, y = e.button.y; button(e.button.button, e.button.down); break;
+            case SDL_EVENT_MOUSE_MOTION: if (!beside(e.motion.x, e.motion.y)) x = e.motion.x, y = e.motion.y, moved = true; break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: if (!beside(e.button.x, e.button.y)) x = e.button.x, y = e.button.y, button(e.button.button, e.button.down); break;
             case SDL_EVENT_MOUSE_WHEEL: {
+                if (beside(e.wheel.mouse_x, e.wheel.mouse_y)) break;
                 x = e.wheel.mouse_x, y = e.wheel.mouse_y;
                 place();
                 static const bool leftIsPositive = SDL_GetVersion() < SDL_VERSIONNUM(3, 4, 6);   // (a mistake it had on X)

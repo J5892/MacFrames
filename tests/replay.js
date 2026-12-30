@@ -1,6 +1,6 @@
 // node tests/replay.js FOLDER WxH...: plays FOLDER/WxH.hevc one after the other as one window whose size
-// changes, for the headset app's tests. After the last it drops the connection, so the next starts over.
-const tls = require('tls'), fs = require('fs'), dir = process.argv[2], sizes = process.argv.slice(3), port = 24531
+// changes, for the headset app's tests, on PORT or 24531. After the last it drops the connection, so the next starts over.
+const tls = require('tls'), fs = require('fs'), dir = process.argv[2], sizes = process.argv.slice(3), port = +process.env.PORT || 24531
 const units = f => {
   const b = fs.readFileSync(f), at = []
   for (let i = b.indexOf(Buffer.from([0, 0, 1, 70])); i >= 0; i = b.indexOf(Buffer.from([0, 0, 1, 70]), i + 4)) at.push(b[i - 1] === 0 ? i - 1 : i)
