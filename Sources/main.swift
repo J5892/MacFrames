@@ -25,7 +25,10 @@ while let a = arguments.popFirst() {
     case "--picture-of-setup":   // for the tests: draws the setup window to a file, with nothing on screen
         guard let path = arguments.popFirst() else { exit(2) }
         _ = NSApplication.shared
-        SetupWindow(Server(options)) {}.picture(to: path)
+        if let version = arguments.popFirst() { Permission.macOS = version.split(separator: ".").compactMap { Int($0) } }
+        let setup = SetupWindow(Server(options)) {}
+        if arguments.popFirst() == "asked" { setup.pretendAsked() }
+        setup.picture(to: path)
         exit(0)
     case "--windows":
         for (w, minimized) in WindowInfo.shareable() { print(w.uuid, w.app, "\(Int(w.frame.width))x\(Int(w.frame.height))", w.onScreen ? "" : minimized ? "minimized" : "elsewhere", w.title) }
@@ -56,7 +59,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.item?.button?.image = Icon.menuBar(busy: self.server.sessions.contains { $0.kind == .stream })
             }
         }
-        log("started: Screen Recording \(CGPreflightScreenCaptureAccess() ? "allowed" : "not allowed"), Accessibility \(AX.allowed ? "allowed" : "not allowed")")
+        log("started: Screen Recording \(CGPreflightScreenCaptureAccess() ? "allowed" : "not allowed"), \(Permission.inputName) \(AX.allowed ? "allowed" : "not allowed")")
         server.start()
         if !headless, !SetupWindow.done || !UserDefaults.standard.bool(forKey: "welcomed") {
             UserDefaults.standard.set(true, forKey: "welcomed")

@@ -2,8 +2,10 @@
 import AppKit
 import ApplicationServices
 
-@_silgen_name("_AXUIElementGetWindow")
-private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+/// Apple's own, and not documented, though window managers have used it for years. Looked up while it
+/// runs: on a macOS without it the app still opens, and only can't bring one window of several forward.
+private let windowOf: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError)? =
+    dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow").map { unsafeBitCast($0, to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError).self) }
 
 struct WindowInfo {
     var id: CGWindowID
@@ -150,7 +152,7 @@ enum AX {
               let elements = value as? [AXUIElement] else { return [] }
         return elements.compactMap { e in
             var id: CGWindowID = 0
-            return _AXUIElementGetWindow(e, &id) == .success ? (id, e) : nil
+            return windowOf?(e, &id) == .success ? (id, e) : nil
         }
     }
 
@@ -166,7 +168,7 @@ enum AX {
         guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success, let value,
               CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         var id: CGWindowID = 0
-        return _AXUIElementGetWindow(value as! AXUIElement, &id) == .success ? id : nil
+        return windowOf?(value as! AXUIElement, &id) == .success ? id : nil
     }
 
     static func raise(_ id: CGWindowID, pid: pid_t) {

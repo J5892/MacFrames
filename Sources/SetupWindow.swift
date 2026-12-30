@@ -6,11 +6,11 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     private let server: Server, pair: () -> Void
     private let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
     private lazy var screen = Row("rectangle.inset.filled.and.person.filled", "Screen Recording", "To show your windows in the headset.", self, #selector(allowScreen))
-    private lazy var input = Row("cursorarrow.click.2", "Accessibility", "To click, scroll and type in them.", self, #selector(allowInput))
+    private lazy var input = Row("cursorarrow.click.2", Permission.inputName, "To click, scroll and type in them.", self, #selector(allowInput))
     private lazy var headset = Row("", "Your headset", "", self, #selector(pairNow))
     private let login = NSButton(checkboxWithTitle: "Open MacFrames when you log in", target: nil, action: nil)
     private let end = NSTextField(wrappingLabelWithString: "")
-    private var timer: Timer?, asked = false
+    private var timer: Timer?, asked = false, askedInput = false, pretending = false
 
     static var done: Bool { CGPreflightScreenCaptureAccess() && AX.allowed }
 
@@ -60,12 +60,12 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     }
 
     private func update() {
-        let sees = CGPreflightScreenCaptureAccess(), names = server.own.headsets.map(\.name)
+        let sees = CGPreflightScreenCaptureAccess(), clicks = AX.allowed && !pretending, names = server.own.headsets.map(\.name)
         screen.set(done: sees, asked ? "Reopen" : "Allow…", asked && !sees ? "Turn MacFrames on in the list, then reopen it." : nil)
-        input.set(done: AX.allowed, "Allow…")
+        input.set(done: clicks, "Allow…", askedInput && !clicks ? Permission.inputHelp : nil)
         headset.set(done: !names.isEmpty, "Pair…", names.isEmpty ? "Open MacFrames there, and type its code here once." : names.joined(separator: ", "))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        end.stringValue = sees && AX.allowed && !names.isEmpty ? "All set. You can close this window: MacFrames stays in the menu bar." : "MacFrames lives in the menu bar, at the top right of your screen."
+        end.stringValue = sees && clicks && !names.isEmpty ? "All set. You can close this window: MacFrames stays in the menu bar." : "MacFrames lives in the menu bar, at the top right of your screen."
     }
 
     @objc private func allowScreen() {
@@ -74,9 +74,11 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         Permission.askForScreen()
         update()
     }
-    @objc private func allowInput() { Permission.askForInput() }
+    @objc private func allowInput() { askedInput = true; Permission.askForInput(); update() }
     @objc private func pairNow() { pair() }
     @objc private func toggleLogin() { Login.toggle(); update() }
+
+    func pretendAsked() { askedInput = true; pretending = true; update() }   // (for that picture)
 
     /// A picture of the window, for the tests: drawn by the app itself, so it needs no permission.
     func picture(to path: String) {
@@ -131,6 +133,22 @@ final class SetupWindow: NSObject, NSWindowDelegate {
 /// account: an updated app then has an entry that says it's allowed and isn't. So the app takes its own old
 /// entry away before it asks. (It can't give itself one.)
 enum Permission {
+    /// The one for clicks and keys has had three names. (sw_vers, because macOS tells an app that was built
+    /// for an older version an older number than its own.)
+    static var macOS: [Int] = {
+        let task = Process(), out = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/sw_vers"); task.arguments = ["-productVersion"]
+        task.standardOutput = out
+        guard (try? task.run()) != nil else { return [15] }
+        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: ".").compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }()
+    private static func since(_ version: [Int]) -> Bool { !macOS.lexicographicallyPrecedes(version) }
+
+    static var inputName: String { since([27, 3]) ? "System & App Protection Override" : since([27]) ? "Device Control and Data Access" : "Accessibility" }
+    static var inputHelp: String {
+        since([27, 3]) ? "Allow it for all apps. With Choose Apps, clicks only work in the apps you pick." : "Turn MacFrames on in the list that opens."
+    }
+
     static func askForScreen() {
         forget("ScreenCapture")
         if !CGRequestScreenCaptureAccess() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }

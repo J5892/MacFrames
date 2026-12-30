@@ -19,7 +19,7 @@ Free and open source. Not affiliated with Apple, Valve or Frametop.
 - A Mac with Apple silicon and macOS 15 or later
 - A Steam Frame on the same network
 
-This is a young project, made with one Mac (macOS 15.3) and one headset. If it doesn't work on yours, please [open an issue](https://github.com/J5892/MacFrames/issues).
+This is a young project, made with one Mac (macOS 15.3) and one headset. It hasn't been tried on macOS 26 or 27 yet, but nothing known stops it there. If it doesn't work on yours, please [open an issue](https://github.com/J5892/MacFrames/issues).
 
 ## Install
 
@@ -29,7 +29,7 @@ This is a young project, made with one Mac (macOS 15.3) and one headset. If it d
 
 1. Download **MacFrames.dmg** from the [latest release](https://github.com/J5892/MacFrames/releases/latest), open it, and drag MacFrames to Applications.
 2. Open MacFrames. The first time, macOS blocks it, because it isn't notarized by Apple. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
-3. In its window, allow **Screen Recording** (to show your windows) and **Accessibility** (to click and type in them).
+3. In its window, allow **Screen Recording** (to show your windows) and **Accessibility** (to click and type in them). macOS 27 calls the second one **Device Control and Data Access**, and from 27.3 **System & App Protection Override**.
 
 After that it lives in the menu bar, as a small headset.
 
@@ -57,7 +57,7 @@ Or download **MacFrames.flatpak** from the [latest release](https://github.com/J
 | --- | --- |
 | The headset can't find your Mac | Check that MacFrames is open on the Mac, that the Mac is awake, and that both are on the same network. Guest networks often keep devices apart. |
 | Windows have no picture | Allow Screen Recording: **Finish setting up…** in the Mac app's menu. |
-| Clicks and typing do nothing | Allow Accessibility, in the same place. |
+| Clicks and typing do nothing | Allow Accessibility (macOS 27 has other names for it, see above), in the same place. On macOS 27.3 or later, allow it for all apps: with **Choose Apps**, clicks only work in the apps you pick. |
 | It worked until you updated the Mac app | macOS asks for both permissions again after each update. |
 | Only some windows fail | Hold Option while you open the Mac app's menu and choose **Offer a test picture**. If that window works in the headset, the connection is fine. |
 
