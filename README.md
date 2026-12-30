@@ -47,7 +47,7 @@ The headset app is built on a headset, over SSH from the Mac, with what SteamOS 
 - `headset/flatpak.sh steamos@ADDRESS` makes the Flatpak, `build/MacFrames.flatpak`.
 - `headset/install.sh steamos@ADDRESS` puts it there without Flatpak, for quick changes. `--remove` takes that off again.
 
-`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`.
+`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`, and `./release.sh` publishes it with the notes in `NOTES.md`.
 
 ## With Frametop
 
