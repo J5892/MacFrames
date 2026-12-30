@@ -4,7 +4,7 @@
 const { connect, pinOf } = require('./client'), { execFileSync, spawn, execSync } = require('child_process')
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert')
 const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftmw-')), port = 24511
-const phase = process.argv[2] || 'picture', app = process.argv[3] || os.homedir() + '/Applications/MacFrames.app'
+const phase = process.argv[2] || 'picture', app = process.argv[3] || '/Applications/MacFrames.app'
 const make = name => {
   execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=' + name,
     '-keyout', `${dir}/${name}.key`, '-out', `${dir}/${name}.pem`], { stdio: 'ignore' })

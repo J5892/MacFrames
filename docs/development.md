@@ -1,0 +1,25 @@
+# Building and testing
+
+The Mac app needs Xcode or its Command Line Tools: `./build.sh && ./install.sh` builds it and puts it in Applications.
+
+The headset app is built on a headset, over SSH from the Mac, with what SteamOS has already:
+
+- `headset/flatpak.sh steamos@ADDRESS` makes the Flatpak, `build/MacFrames.flatpak`.
+- `headset/install.sh steamos@ADDRESS` puts it there without Flatpak, for quick changes. `--remove` takes that off again.
+
+`./dmg.sh` packs the Mac app in its disk image. With a Developer ID certificate in the keychain it's signed with that and notarized. `art/draw.sh` draws the icons again.
+
+`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`, and `./release.sh` publishes it with the notes in `NOTES.md`.
+
+## Tests
+
+None of these need a permission or touch your own pairing, except `real.js`.
+
+- `node tests/run.js`: the protocol, Sunshine's pairing, the picture and a slow link, with a made-up window.
+- `node tests/pair.js`: this app's own pairing, from the headset's side.
+- `tests/headset.sh` and `tests/pairing.sh`: the headset app, out of sight on the headset, with made-up keys, windows and pictures. They need `./build.sh`, and `headset/install.sh --files` or, with `--flatpak`, the Flatpak installed there.
+- `node tests/real.js picture` and `node tests/real.js input`: a real window and the installed app. `input` takes the pointer and keyboard for half a minute.
+
+## Pictures
+
+`art/draw.sh` draws the icons and the disk image's background, and `art/grid.sh steamos@ADDRESS` the README's picture of the grid.
