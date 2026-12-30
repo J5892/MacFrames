@@ -1,13 +1,21 @@
-<img src="art/icon.png" width="112" align="right" alt="">
+<div align="center">
+
+<img src="art/icon.png" width="128" alt="">
 
 # MacFrames
 
-**Your Mac's windows in a [Steam Frame](https://store.steampowered.com/sale/steamframe), each in a panel of its own.**
+**Your Mac's windows in a [Steam Frame](https://store.steampowered.com/sale/steamframe), each in a panel of its own.**<br>
+Pick a window from a grid of live previews, put it where you like, and click, scroll and type in it.
 
-Pick a window from a grid of live previews, put it where you like, and click, scroll and type in it. Open as many as you want: they're separate windows, not one big picture of your screen.
+[![Latest release](https://img.shields.io/github/v/release/J5892/MacFrames?label=release&color=3d7bf2)](https://github.com/J5892/MacFrames/releases/latest)
+[![Runs on macOS 15 or later and Steam Frame](https://img.shields.io/badge/runs_on-macOS_15%2B_%7C_Steam_Frame-2b3a55)](#what-you-need)
+[![MIT license](https://img.shields.io/badge/license-MIT-8bb8f8)](LICENSE)
+
+</div>
 
 ![The grid in the headset: six Mac windows with live previews, each with its app and title](docs/grid.png)
 
+- **Separate windows**, as many as you like, not one big picture of your screen.
 - **Straight from your Mac to the headset**, over your own network. No account and no server in between.
 - **Quick.** Up to 60 pictures a second, encoded and decoded by hardware.
 - **Paired once**, with a six-digit code. After that they find each other.
