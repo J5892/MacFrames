@@ -75,28 +75,27 @@ const main = async () => {
     })
     await check('closing it says so', async () => { tell('quit'); const v = await c.collect(1500); assert.match(v.filter(p => p.type === 'J').map(p => json(p).error).join(), /closed/) })
   }
-  // How far two pictures are apart where the test window has its small text, which shows a shift of
-  // a part of a pixel: how many of its pixels in a thousand differ clearly.
-  function apart(one, two) {
-    const load = name => {
-      execFileSync('/usr/bin/sips', ['-s', 'format', 'bmp', `${root}/build/${name}.png`, '--out', `${dir}/${name}.bmp`], { stdio: 'ignore' })
-      const b = fs.readFileSync(`${dir}/${name}.bmp`), at = b.readUInt32LE(10), w = b.readInt32LE(18), h = b.readInt32LE(22), n = b.readUInt16LE(28) / 8, row = (w * n + 3) & ~3
-      return { w, h: Math.abs(h), green: (x, y) => b[at + (h < 0 ? y : h - 1 - y) * row + x * n + 1] }
-    }
-    const a = load(one), b = load(two); let sum = 0, count = 0
-    assert.deepEqual([a.w, a.h], [b.w, b.h])
-    for (let y = 30; y < 70; y++) for (let x = Math.round(a.w * .74); x < a.w - 2; x++) { sum += Math.abs(a.green(x, y) - b.green(x, y)) > 8; count++ }
-    return sum / count * 1000
-  }
   async function bubble() {
     const v = []
-    await check('a bubble in the corner leaves the picture where it was', async () => {
-      await ask('size 1001 701', 'place'); v.push(...await c.collect(1800)); v.splice(0, v.map(p => p.type).lastIndexOf('J'))
-      picture(v, 'plain'); tell('bubble 1'); v.push(...await c.collect(2500)); const r = picture(v, 'bubble')
-      tell('bubble 0'); v.push(...await c.collect(2500)); picture(v, 'after')
-      const moved = apart('plain', 'bubble'), back = apart('plain', 'after')
-      assert(moved < 5 && back < 5, `${moved.toFixed(1)} in a thousand of the text's pixels changed with it and ${back.toFixed(1)} after`)
-      return `${r}, ${moved.toFixed(1)} in a thousand of the text's pixels changed`
+    const start = async () => { v.push(...await c.collect(1800)); v.splice(0, v.map(p => p.type).lastIndexOf('J')) }
+    // Every picture since the start, against the first: what changed in a thousand of the pixels inside, and at the edges.
+    const changes = name => execFileSync(`${root}/build/decode`, (picture(v, name), [`${dir}/${name}.hevc`, `${root}/build/${name}.png`, 'each'])).toString()
+      .split('\n').filter(l => l.startsWith('picture')).map(l => l.split(' ').slice(2).map(Number))
+    const still = all => { const i = all.findIndex(([inside, edge]) => inside > 3 || edge > 20); assert(i < 0, `picture ${i + 1} of ${all.length} changed: ${all[i]} in a thousand`); return `${all.length} pictures` }
+    await check('a bubble that comes and goes leaves the rest of every picture as it was', async () => {
+      await ask('size 1001 701', 'place'); await start()
+      tell('bubble 1'); v.push(...await c.collect(1500)); picture(v, 'bubble'); tell('bubble 0'); v.push(...await c.collect(1500)); return still(changes('after'))
+    })
+    await check('and so do many, one right after the other', async () => {
+      for (let i = 0; i < 12; i++) { tell('bubble 1'); v.push(...await c.collect(60 + i * 35)); tell('bubble 0'); v.push(...await c.collect(60 + i * 20)) }
+      v.push(...await c.collect(1200)); return still(changes('after'))
+    })
+    await check('a menu shows, and is gone after', async () => {
+      tell('panel 2'); v.push(...await c.collect(1300)); const [open] = changes('menu').slice(-1); tell('panel 0'); v.push(...await c.collect(1300)); const [shut] = changes('after').slice(-1)
+      assert(open[0] > 60 && open[1] < 20, 'with it ' + open); assert(shut[0] <= 3, 'after it ' + shut); return `${open[0]} in a thousand of the pixels changed, then ${shut[0]}`
+    })
+    await check('a sheet shows (macOS dims the window under it)', async () => {
+      tell('sheet'); v.push(...await c.collect(1800)); const [open] = changes('sheet').slice(-1); assert(open[0] > 30, 'with it ' + open); tell('unsheet'); await c.collect(800); return `${open[0]} in a thousand`
     })
     await check('it goes on while the window shrinks and grows', async () => {
       const sizes = []

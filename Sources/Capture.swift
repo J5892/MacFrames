@@ -1,7 +1,9 @@
 // Pictures of one window. ScreenCaptureKit sends one only when the window has changed.
 import AppKit
+import CoreImage
 import CoreMedia
 import ScreenCaptureKit
+import VideoToolbox
 
 protocol Source: AnyObject {
     func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws
@@ -9,6 +11,9 @@ protocol Source: AnyObject {
     func stop()
 }
 
+/// The window's own capture never changes: menus, pop-ups and bubbles over it, which are windows of
+/// their own, are captured by themselves and drawn onto its picture. (Capturing the window's part of the
+/// display with them in it needs no drawing, but each change to that and back showed as a blink.)
 final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     private let window: WindowInfo
     private let queue: DispatchQueue
@@ -16,8 +21,10 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     private let onEnd: (String) -> Void
     private var stream: SCStream?
     private var size = (width: 0, height: 0, fps: 60), part = CGSize.zero   // the picture, and the part of the window in it
-    private var switching = false, held: CVPixelBuffer?   // on `queue`
-    private var shown: (popups: [CGWindowID], frame: CGRect) = ([], .zero)
+    // On `queue`: the window's last picture, and what lies over it, front to back.
+    private var base: CVPixelBuffer?, over: [Popup] = [], stopped = false
+    private var pool: CVPixelBufferPool?, transfer: VTPixelTransferSession?
+    private lazy var drawing = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
     /// onImage and onEnd run on `queue`.
     init(_ window: WindowInfo, queue: DispatchQueue, onImage: @escaping (CVPixelBuffer) -> Void, onEnd: @escaping (String) -> Void) {
@@ -34,83 +41,181 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
             throw WireError("The selected window has closed")
         }
         size = (width, height, fps); part = shown
-        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: config(), delegate: self)
+        let c = Self.config(width, height, fps)
+        c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
+        c.sourceRect = CGRect(origin: .zero, size: part)
+        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream
         try await stream.startCapture()
     }
 
-    /// `at`: where the window is on the display that is captured, when it's a display and not the window.
-    private func config(at: CGPoint = .zero) -> SCStreamConfiguration {
+    fileprivate static func config(_ width: Int, _ height: Int, _ fps: Int) -> SCStreamConfiguration {
         let c = SCStreamConfiguration()
-        c.width = size.width; c.height = size.height
-        c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(size.fps))
-        c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
+        c.width = width; c.height = height
+        c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
         c.colorSpaceName = CGColorSpace.sRGB
         c.queueDepth = 6
         c.showsCursor = true
         c.scalesToFit = true
         c.captureResolution = .best      // a Retina window is scaled down from its full pixels
         c.ignoreShadowsSingleWindow = true
-        c.ignoreShadowsDisplay = true
         c.ignoreGlobalClipSingleWindow = true  // the part past the display's edge too
-        c.includeChildWindows = true
-        c.sourceRect = CGRect(origin: at, size: part)
+        c.includeChildWindows = false    // (one past the window's edge would shift the whole picture)
         return c
     }
 
-    /// While a menu or pop-up lies over the window, the picture is the window's part of its display
-    /// with only the window and those in it; without one, the window by itself.
     func follow(_ now: WindowInfo, popups: [WindowInfo]) async {
-        let ids = popups.map(\.id)
-        guard let stream, ids != shown.popups || (!ids.isEmpty && now.frame != shown.frame) else { return }
-        shown = (ids, now.frame)
-        // The change takes two steps, and a picture from between them is of the wrong part.
-        queue.async { self.switching = true }
-        defer {
-            queue.async {
-                self.switching = false
-                if let image = self.held, self.stream != nil { self.onImage(image) }
-                self.held = nil
+        let had = queue.sync { over }
+        guard !popups.isEmpty || !had.isEmpty, part.width > 0 else { return }
+        let scale = Double(size.width) / part.width
+        let new = popups.filter { p in !had.contains { $0.id == p.id } }
+        let windows = new.isEmpty ? [] : (try? await Self.content().windows) ?? []
+        var next: [Popup] = []
+        for p in popups {
+            let place = p.frame.offsetBy(dx: -now.frame.minX, dy: -now.frame.minY)
+            if let popup = had.first(where: { $0.id == p.id }) {
+                await popup.resize(to: p.frame.size, scale: scale)
+                queue.async { popup.place = place }
+                next.append(popup)
+            } else if let w = windows.first(where: { $0.windowID == p.id }) {
+                let popup = Popup(w, id: p.id, place: place, scale: scale, fps: size.fps, queue: queue) { [weak self] in self?.redraw() }
+                next.append(popup)
             }
         }
-        do {
-            let content = try await Self.content()
-            guard let target = content.windows.first(where: { $0.windowID == window.id }) else { return }
-            let display = content.displays.max { a, b in
-                area(a.frame.intersection(now.frame)) < area(b.frame.intersection(now.frame))
-            }
-            if ids.isEmpty || display == nil {
-                try await stream.updateConfiguration(config())
-                try await stream.updateContentFilter(SCContentFilter(desktopIndependentWindow: target))
-            } else if let display {
-                let over = content.windows.filter { ids.contains($0.windowID) }
-                try await stream.updateContentFilter(SCContentFilter(display: display, including: [target] + over))
-                try await stream.updateConfiguration(config(at: CGPoint(x: now.frame.minX - display.frame.minX, y: now.frame.minY - display.frame.minY)))
-            }
-        } catch {
-            log("capture: can't follow a menu: \(error.localizedDescription)")
+        let gone = had.filter { h in !next.contains { $0 === h } }
+        let before = had.map { ($0.id, $0.drawnAt) }, final = next
+        queue.async {
+            guard !self.stopped else { return final.forEach { $0.stop() } }
+            self.over = final
+            gone.forEach { $0.stop() }
+            let changed = !gone.isEmpty || before.contains { id, at in final.first { $0.id == id }.map { $0.place != at } ?? false }
+            if changed { self.redraw() }
         }
+        for popup in next where !had.contains(where: { $0 === popup }) { await popup.start() }
     }
 
-    private func area(_ r: CGRect) -> CGFloat { r.isNull ? 0 : r.width * r.height }
+    private func redraw() {
+        guard !stopped, let base else { return }
+        onImage(drawn(on: base))
+    }
+
+    /// The window's picture with what lies over it. Only the parts under those are drawn anew.
+    private func drawn(on base: CVPixelBuffer) -> CVPixelBuffer {
+        let whole = CGRect(x: 0, y: 0, width: size.width, height: size.height), scale = Double(size.width) / max(1, part.width)
+        // (Core Image counts from the bottom left)
+        let parts = over.reversed().compactMap { p -> (CIImage, CGRect)? in
+            p.drawnAt = p.place
+            guard let image = p.image else { return nil }
+            let r = CGRect(x: p.place.minX * scale, y: Double(size.height) - p.place.maxY * scale, width: p.place.width * scale, height: p.place.height * scale)
+            let seen = r.intersection(whole)
+            guard !seen.isNull, seen.width >= 1, seen.height >= 1 else { return nil }
+            let picture = CIImage(cvPixelBuffer: image, options: [.colorSpace: NSNull()])
+            return (picture.transformed(by: CGAffineTransform(scaleX: r.width / picture.extent.width, y: r.height / picture.extent.height))
+                .transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY)), seen)
+        }
+        guard !parts.isEmpty else { return base }
+        if pool == nil {
+            CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey: size.width,
+                kCVPixelBufferHeightKey: size.height, kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &pool)
+            VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &transfer)
+        }
+        var made: CVPixelBuffer?
+        guard let pool, let transfer, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) == kCVReturnSuccess, let made else { return base }
+        CVBufferPropagateAttachments(base, made)
+        guard VTPixelTransferSessionTransferImage(transfer, from: base, to: made) == noErr else { return base }
+        var picture = CIImage(cvPixelBuffer: base, options: [.colorSpace: NSNull()]), bounds = CGRect.null
+        for (image, seen) in parts { picture = image.composited(over: picture); bounds = bounds.union(seen) }
+        // (whole pairs of pixels, which share their color)
+        let x = floor(bounds.minX / 2) * 2, y = floor(bounds.minY / 2) * 2
+        bounds = CGRect(x: x, y: y, width: ceil((bounds.maxX - x) / 2) * 2, height: ceil((bounds.maxY - y) / 2) * 2).intersection(whole)
+        drawing.render(picture.cropped(to: bounds), to: made, bounds: bounds, colorSpace: nil)
+        return made
+    }
 
     func stop() {
         let stream = stream
         self.stream = nil
+        queue.async {
+            self.stopped = true
+            self.over.forEach { $0.stop() }
+            self.over = []; self.base = nil
+        }
         Task { try? await stream?.stopCapture() }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, self.stream != nil, sample.isValid, let image = sample.imageBuffer,
-              let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
-              let status = info[.status] as? Int, SCFrameStatus(rawValue: status) == .complete else { return }
-        if switching { held = image } else { onImage(image) }
+        guard type == .screen, self.stream != nil, let image = sample.picture else { return }
+        base = image
+        onImage(over.isEmpty ? image : drawn(on: image))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         queue.async { if self.stream != nil { self.onEnd(error.localizedDescription) } }
+    }
+}
+
+/// A menu, pop-up or bubble that lies over a window that is shown.
+private final class Popup: NSObject, SCStreamOutput {
+    let id: CGWindowID
+    var place: CGRect, drawnAt = CGRect.null   // from the window's top left, in points; now, and in the last picture (on the queue)
+    private(set) var image: CVPixelBuffer?     // on the queue
+    private var stream: SCStream?, stopped = false
+    private var size: CGSize
+    private let fps: Int, queue: DispatchQueue, onChange: () -> Void
+
+    init(_ window: SCWindow, id: CGWindowID, place: CGRect, scale: Double, fps: Int, queue: DispatchQueue, onChange: @escaping () -> Void) {
+        self.id = id; self.place = place; size = place.size; self.fps = fps; self.queue = queue; self.onChange = onChange
+        super.init()
+        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: window), configuration: config(scale), delegate: nil)
+        try? stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        self.stream = stream
+    }
+
+    private func config(_ scale: Double) -> SCStreamConfiguration {
+        let c = WindowCapture.config(max(2, Int((size.width * scale).rounded())), max(2, Int((size.height * scale).rounded())), fps)
+        c.pixelFormat = kCVPixelFormatType_32BGRA   // (with what is see-through)
+        c.backgroundColor = .clear
+        return c
+    }
+
+    func start() async {
+        for again in [true, false] {
+            do { try await stream?.startCapture(); break } catch {
+                // (most often it has closed again already)
+                guard WindowInfo.one(id)?.onScreen == true else { break }
+                if again { try? await Task.sleep(for: .milliseconds(100)) } else { log("capture: can't show a menu or pop-up: \(error.localizedDescription)") }
+            }
+        }
+        // (closed while it was starting)
+        queue.async { if self.stopped { self.end() } }
+    }
+
+    func resize(to new: CGSize, scale: Double) async {
+        guard new != size else { return }
+        size = new
+        try? await stream?.updateConfiguration(config(scale))
+    }
+
+    func stop() { stopped = true; image = nil; end() }
+
+    private func end() { let stream = stream; Task { try? await stream?.stopCapture() } }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, !stopped, let picture = sample.picture else { return }
+        image = picture
+        onChange()
+    }
+}
+
+private extension CMSampleBuffer {
+    /// The picture in it, if it has a new and whole one.
+    var picture: CVPixelBuffer? {
+        guard isValid, let image = imageBuffer,
+              let info = (CMSampleBufferGetSampleAttachmentsArray(self, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
+              let status = info[.status] as? Int, SCFrameStatus(rawValue: status) == .complete else { return nil }
+        return image
     }
 }
 

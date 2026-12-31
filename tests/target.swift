@@ -79,14 +79,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
             if w[1] == "1" { timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in self.canvas.count += 1; self.canvas.needsDisplay = true } }
         case "panel":
             panel?.orderOut(nil); panel = nil
-            if w[1] == "1" {
+            if w[1] != "0" {
                 let p = NSPanel(contentRect: NSRect(x: window.frame.minX + 300, y: window.frame.minY + 60, width: 220, height: 300), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-                p.level = .popUpMenu; p.backgroundColor = .orange; p.orderFrontRegardless(); panel = p
+                p.level = .popUpMenu; p.backgroundColor = .orange
+                if w[1] == "2" {  // looks like a menu: see-through, blurred and round
+                    let e = NSVisualEffectView(); e.material = .menu; e.state = .active; e.wantsLayer = true; e.layer?.cornerRadius = 10
+                    let t = NSTextField(labelWithString: "Open Link in New Tab"); t.frame.origin = NSPoint(x: 16, y: 260); e.addSubview(t)
+                    p.isOpaque = false; p.backgroundColor = .clear; p.contentView = e
+                }
+                p.orderFrontRegardless(); panel = p
             }
-        case "bubble":  // a window of its own in the corner, as a browser shows a link's address
+        case "bubble":  // a window of its own in the corner, as Chrome shows a link's address: its shadow is a point past the window's edges
             if let b = bubble { window.removeChildWindow(b); b.orderOut(nil); bubble = nil }
             if w[1] == "1" {
-                let b = NSWindow(contentRect: NSRect(x: window.frame.minX, y: window.frame.minY, width: 260, height: 22), styleMask: [.borderless], backing: .buffered, defer: false)
+                let b = NSWindow(contentRect: NSRect(x: window.frame.minX - 1, y: window.frame.minY - 1, width: 260, height: 22), styleMask: [.borderless], backing: .buffered, defer: false)
                 b.backgroundColor = .darkGray; b.ignoresMouseEvents = true
                 window.addChildWindow(b, ordered: .above); bubble = b
             }
@@ -96,6 +102,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
             a.beginSheetModal(for: window) { r in say(["event": "answered", "first": r == .alertFirstButtonReturn]) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { let b = a.buttons[0], r = b.convert(b.bounds, to: nil), o = a.window.frame, f = self.window.frame
                 say(["event": "sheet", "button": [Double(o.minX + r.midX - f.minX), Double(f.maxY - o.minY - r.midY)]]) }
+        case "unsheet": if let a = window.attachedSheet { window.endSheet(a) }
         case "front": NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         case "where": place()
         case "text": say(["event": "text", "text": text.string, "selected": text.selectedRange().length])
