@@ -1,0 +1,202 @@
+// The Mac's own pointer, moved with its mouse or trackpad, among the panels in the headset. Two things, each with a
+// switch: past a window's edge it goes on in the panel that's next to it in the headset, wherever that window is on the
+// Mac; and when the mouse starts to move it goes to the panel that's looked at. Where the panels are, and where the eyes
+// look, comes from the headset (headset/vr.h), and what follows from that is in Panels.swift. Main queue only.
+import AppKit
+import Carbon.HIToolbox
+
+final class Pointer {
+    static let shared = Pointer()
+    /// On events this app posts, so that they aren't taken for the mouse's.
+    static let mark: Int64 = 0x4d46_7074
+
+    struct Window { var id: CGWindowID, pid: pid_t, panel: Panel? }
+    private(set) var windows: [Int: Window] = [:]        // by the session's number
+    private var gaze = Gaze<Int>(), gazeFrom: Int?
+    private var monitors: [Any] = []
+    private var inside: Int?                             // the panel whose window the pointer is in
+    private var last = CGPoint.zero, moved = 0.0, laser = 0.0, locked = 0.0, push = 0.0
+    private var frames: [CGWindowID: CGRect] = [:], framesAt = 0.0, looked = 0.0
+    private static let source: CGEventSource? = {
+        let s = CGEventSource(stateID: .hidSystemState)
+        s?.localEventsSuppressionInterval = 0            // (or the mouse stands still for a moment after each jump)
+        return s
+    }()
+
+    var onChange: () -> Void = {}                        // the switches
+    var across = false { didSet { changed("pointerAcross", across) } }
+    var follows = false { didSet { changed("pointerGaze", follows) } }
+    private var kept = false
+    /// The switches are as they were left, and are kept from now on. (The tests don't, for those are the real app's.)
+    func remember() {
+        across = UserDefaults.standard.bool(forKey: "pointerAcross"); follows = UserDefaults.standard.bool(forKey: "pointerGaze")
+        kept = true
+    }
+    var state: [String: Any] { ["across": across, "gaze": follows] }
+
+    private func changed(_ key: String, _ on: Bool) {
+        if kept { UserDefaults.standard.set(on, forKey: key) }
+        log("pointer: across panels \(across ? "on" : "off"), to where you look \(follows ? "on" : "off")")
+        watch()
+        onChange()
+    }
+
+    // MARK: from the headset
+
+    func add(_ session: Int, _ window: WindowInfo) { windows[session] = Window(id: window.id, pid: window.pid, panel: nil); watch() }
+    func remove(_ session: Int) {
+        guard windows.removeValue(forKey: session) != nil else { return }
+        if inside == session { inside = nil }
+        if gazeFrom == session { gazeFrom = nil; gaze.stop() }
+        watch()
+    }
+    func place(_ session: Int, _ panel: Panel?) { windows[session]?.panel = panel }
+    func look(_ session: Int, from eye: SIMD3<Double>, along way: SIMD3<Double>) {
+        gazeFrom = session
+        gaze.look(from: eye, along: way, in: panels, at: now())
+    }
+    func lookedAway(_ session: Int) { if gazeFrom == session { gazeFrom = nil; gaze.stop() } }
+    /// The laser has moved the pointer into a window: for a moment it's the laser's.
+    func laserMoved(_ window: CGWindowID) { laser = now(); inside = windows.first { $0.value.id == window }?.key }
+    /// Whether the mouse was moved just now, so that a laser that only lies on a panel doesn't take the pointer away.
+    /// From any queue.
+    static var mouseIsBusy: Bool { lock.withLock { now() < busyUntil } }
+    private static let lock = NSLock()
+    private static var busyUntil = 0.0
+
+    private var panels: [Int: Panel] { windows.compactMapValues(\.panel) }
+
+    // MARK: the mouse
+
+    private func watch() {
+        let wanted = (across || follows) && !windows.isEmpty
+        if wanted, monitors.isEmpty {
+            let kinds: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+            // (one for events of other apps, one for this app's own windows)
+            if let m = NSEvent.addGlobalMonitorForEvents(matching: kinds, handler: { [weak self] in self?.event($0) }) { monitors.append(m) }
+            if let m = NSEvent.addLocalMonitorForEvents(matching: kinds, handler: { [weak self] in self?.event($0); return $0 }) { monitors.append(m) }
+        } else if !wanted, !monitors.isEmpty {
+            monitors.forEach(NSEvent.removeMonitor)
+            monitors = []; inside = nil
+        }
+    }
+
+    private func event(_ e: NSEvent) {
+        guard let c = e.cgEvent, c.getIntegerValueField(.eventSourceUserData) != Self.mark else { return }
+        let p = c.location, delta = CGVector(dx: e.deltaX, dy: e.deltaY)
+        guard delta.dx != 0 || delta.dy != 0 else { return }
+        let t = now(), rested = t - moved
+        moved = t
+        Self.lock.withLock { Self.busyUntil = t + 1 }
+        defer { last = p }
+        guard e.type == .mouseMoved, NSEvent.pressedMouseButtons == 0, t - laser > 0.4, t > locked else { push = 0; return }
+        if t - framesAt > 0.1 {
+            framesAt = t
+            frames = [:]
+            for w in windows.values where w.panel != nil { if let i = WindowInfo.one(w.id), i.onScreen { frames[w.id] = i.frame } }
+        }
+        if follows, rested > 0.3, let on = gaze.rests(t), on.id != inside || !contains(on.id, p), let w = windows[on.id], let f = frames[w.id], !busy() {
+            // Not to the very edge, where the next move would lead out again.
+            return go(on.id, w, CGPoint(x: f.minX + f.width * min(max(on.u, 0.04), 0.96), y: f.maxY - f.height * min(max(on.v, 0.04), 0.96)), "looked at")
+        }
+        guard across else { inside = nil; return }
+        if let now = inside, contains(now, p) {
+            // At the edge of the display it can't get out, however far the mouse moves.
+            guard let edge = pinned(now, p, delta) else { push = 0; return }
+            push += edge == .left || edge == .right ? abs(delta.dx) : abs(delta.dy)
+            if push > 40 { push = 0; leave(now, at: p, through: edge) }
+            return
+        }
+        push = 0
+        if let now = inside {
+            inside = nil
+            if let f = windows[now].flatMap({ frames[$0.id] }), f.insetBy(dx: -1, dy: -1).contains(last), let edge = side(of: f, from: last, to: p) { leave(now, at: p, through: edge) }
+            return
+        }
+        // Not in a panel's window so far: is it in one now? (Seldom enough: the list of all windows takes a moment.)
+        if t - looked > 0.1 {
+            looked = t
+            if let top = WindowInfo.all(onScreen: true).first(where: { $0.layer == 0 && $0.alpha > 0 && !$0.isBadge && $0.frame.contains(p) }) { inside = windows.first { $0.value.id == top.id && $0.value.panel != nil }?.key }
+        }
+    }
+
+    private func contains(_ session: Int, _ p: CGPoint) -> Bool { windows[session].flatMap { frames[$0.id] }.map { $0.contains(p) } ?? false }
+
+    /// The edge the pointer is held at by the end of the displays, if the mouse is moving that way.
+    private func pinned(_ session: Int, _ p: CGPoint, _ d: CGVector) -> Panels.Edge? {
+        guard let f = windows[session].flatMap({ frames[$0.id] }) else { return nil }
+        func out(_ x: Double, _ y: Double) -> Bool {
+            var n: UInt32 = 0
+            return CGGetDisplaysWithPoint(CGPoint(x: p.x + x, y: p.y + y), 0, nil, &n) == .success && n == 0
+        }
+        if d.dx < 0, abs(d.dx) > abs(d.dy), p.x - f.minX < 2, out(-2, 0) { return .left }
+        if d.dx > 0, abs(d.dx) > abs(d.dy), f.maxX - p.x < 3, out(3, 0) { return .right }
+        if d.dy < 0, abs(d.dy) > abs(d.dx), p.y - f.minY < 2, out(0, -2) { return .top }
+        if d.dy > 0, abs(d.dy) > abs(d.dx), f.maxY - p.y < 3, out(0, 3) { return .bottom }
+        return nil
+    }
+
+    /// The edge a way out of a frame crosses first.
+    private func side(of f: CGRect, from a: CGPoint, to b: CGPoint) -> Panels.Edge? {
+        var best: (Double, Panels.Edge)?
+        func cross(_ from: Double, _ to: Double, _ line: Double, _ e: Panels.Edge) {
+            guard to != from else { return }
+            let k = (line - from) / (to - from)
+            if k >= -0.01, best == nil || k < best!.0 { best = (k, e) }
+        }
+        if b.x < f.minX { cross(a.x, b.x, f.minX, .left) } else if b.x >= f.maxX { cross(a.x, b.x, f.maxX, .right) }
+        if b.y < f.minY { cross(a.y, b.y, f.minY, .top) } else if b.y >= f.maxY { cross(a.y, b.y, f.maxY, .bottom) }
+        return best?.1
+    }
+
+    /// With a menu open the pointer has things to do outside the window.
+    private func busy() -> Bool {
+        let list = WindowInfo.all(onScreen: true)
+        return list.contains { $0.layer == Int(CGWindowLevelForKey(.popUpMenuWindow)) && $0.alpha > 0 && $0.frame.width > 4 && $0.frame.height > 4 }
+    }
+
+    private func leave(_ session: Int, at p: CGPoint, through edge: Panels.Edge) {
+        guard let w = windows[session], let f = frames[w.id], f.width > 1, f.height > 1 else { return }
+        let u = min(max((p.x - f.minX) / f.width, 0), 1), v = min(max((f.maxY - p.y) / f.height, 0), 1)
+        let from: (Double, Double) = switch edge { case .left: (0, v); case .right: (1, v); case .top: (u, 1); case .bottom: (u, 0) }
+        // (only those whose window can be pointed at now)
+        let there = windows.filter { frames[$0.value.id] != nil }.compactMapValues(\.panel)
+        guard let to = Panels.next(from: session, from.0, from.1, through: edge, in: there), let next = windows[to.id], let g = frames[next.id], !busy() else { return }
+        go(to.id, next, CGPoint(x: min(max(g.minX + g.width * to.u, g.minX + 4), g.maxX - 5), y: min(max(g.maxY - g.height * to.v, g.minY + 4), g.maxY - 5)), "next to it")
+    }
+
+    private func go(_ session: Int, _ w: Window, _ p: CGPoint, _ why: String) {
+        guard AX.allowed, let e = CGEvent(mouseEventSource: Self.source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
+        e.setIntegerValueField(.eventSourceUserData, value: Self.mark)
+        e.post(tap: .cghidEventTap)
+        inside = session; locked = now() + 0.12; last = p; push = 0
+        log("pointer: to connection \(session)'s window, \(why)")
+        // A click goes to what's on top there, so the window comes up if something covers it. Only once the
+        // pointer has stayed: on its way across it leaves the windows as they are.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.inside == session else { return }
+            Input.queue.async { AX.lift(w.id, pid: w.pid) }
+        }
+    }
+
+    // MARK: the shortcuts
+
+    private var keys: [EventHotKeyRef?] = []
+    /// Control-Option-Command with P for the panels and G for the gaze, in any app.
+    func shortcuts() {
+        guard keys.isEmpty else { return }
+        var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var id = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            if id.id == 1 { Pointer.shared.across.toggle() } else { Pointer.shared.follows.toggle() }
+            return noErr
+        }, 1, &kind, nil, nil)
+        for (n, key) in [(1, kVK_ANSI_P), (2, kVK_ANSI_G)] {
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(UInt32(key), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x4d46_7074, id: UInt32(n)), GetApplicationEventTarget(), 0, &ref)
+            if status != noErr { log("pointer: another app has the shortcut \(n == 1 ? "Control-Option-Command-P" : "Control-Option-Command-G")") }
+            keys.append(ref)
+        }
+    }
+}

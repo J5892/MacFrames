@@ -16,6 +16,7 @@ tls.createServer({ cert: fs.readFileSync(`${dir}/host.pem`), key: fs.readFileSyn
   s.on('data', d => { for (rest = Buffer.concat([rest, d]); rest.length >= 5 && rest.length >= 5 + rest.readUInt32BE(1); rest = rest.subarray(5 + rest.readUInt32BE(1))) console.log(`${n}: ${rest.subarray(5, 5 + rest.readUInt32BE(1))}`) })
   for (const { size: [width, height], units } of films) {
     s.write(packet('J', Buffer.from(JSON.stringify({ version: 1, codec: 'hevc', width, height, audio: false, window: { id: 'x', app: 'Replay' } }))))
+    if (process.env.POINTER) s.write(packet('J', Buffer.from('{"version":1,"pointer":{"across":true,"gaze":true}}')))
     for (const u of units) { if (!open) return; s.write(packet('V', u)); await new Promise(r => setTimeout(r, 16)) }
   }
   s.destroy()

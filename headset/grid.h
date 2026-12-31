@@ -112,6 +112,8 @@ public:
     std::atomic<double> used{now()};              // when someone last pointed at the grid
     std::atomic<bool> hurry{false};
     std::atomic<bool> again{false};               // someone wants another try at pairing
+    bool pointer = false, across = false, gaze = false;   // whether the Mac's pointer can go by the panels, and does (with the lock)
+    std::vector<std::string> orders;                      // for the Mac (with the lock)
 
     Feed(Uint32 event, int width, int height) : event(event), width(width), height(height) { std::thread([this] { run(); }).detach(); }
 
@@ -277,7 +279,7 @@ private:
     void grid() {
         const auto reached = reach(options.mac);
         Link &link = *reached;
-        link.send('J', "{\"version\":1,\"op\":\"grid\",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) + "}");
+        link.send('J', "{\"version\":1,\"op\":\"grid\",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) + ",\"pointer\":1}");
         for (Packet p;;) {
             if (!await(link, p, 15)) throw Trouble(kSlow);
             if (p.type == 'P') {
@@ -298,6 +300,10 @@ private:
             }
             json_t *j = parsed(p);
             const std::string error = text(j, "error"), why = text(j, "note");
+            if (json_t *p = json_object_get(j, "pointer"); json_is_object(p)) {
+                std::lock_guard hold(lock);
+                pointer = true, across = json_is_true(json_object_get(p, "across")), gaze = json_is_true(json_object_get(p, "gaze"));
+            }
             const bool round = json_is_true(json_object_get(j, "round")), all = json_is_array(json_object_get(j, "windows"));
             auto found = listed(j);
             json_decref(j);
@@ -311,6 +317,9 @@ private:
             tell();
             if (!options.mac.own) { move(); if (options.mac.own) return; }
             pause(1.5, 10);
+            std::vector<std::string> out;
+            { std::lock_guard hold(lock); out.swap(orders); }
+            for (const auto &o : out) link.send('C', o);
             link.send('C', "again");
         }
     }
@@ -460,6 +469,12 @@ static int pick(const char *self) {
         const float b = wide("Hidden", 20) + 36, a = wide("Windows", 20) + 36;
         return second ? SDL_FRect{float(w) - kSide - b, 26, b, 44} : SDL_FRect{float(w) - kSide - b - 8 - a, 26, a, 44};
     };
+    // The two switches for the Mac's pointer, left of the tabs.
+    static const char *const kSwitches[2] = {"3D pointer", "Follow my eyes"};
+    auto lever = [&](int i) -> SDL_FRect {
+        const float b = wide(kSwitches[1], 18) + 62, a = wide(kSwitches[0], 18) + 62, end = tab(false).x - 24;
+        return i ? SDL_FRect{end - b, 26, b, 44} : SDL_FRect{end - b - 6 - a, 26, a, 44};
+    };
     float scroll = 0, x = -1, y = -1, pressedX = 0, pressedAt = -1, dragged = 0, from = 0;
     const double began = now();
     auto at = [&](float px, float py) -> int {   // which card is there
@@ -501,6 +516,13 @@ static int pick(const char *self) {
                 pressedAt = -1;
                 if (click) feed.again = true;   // (heeded only after pairing failed)
                 std::lock_guard hold(feed.lock);
+                if (const int i = !click || !feed.pointer ? -1 : within(lever(0), x, y) ? 0 : within(lever(1), x, y) ? 1 : -1; i >= 0) {
+                    bool &on = i ? feed.gaze : feed.across;
+                    on = !on;
+                    feed.orders.push_back(std::string("pointer ") + (i ? "gaze " : "across ") + (on ? "1" : "0"));
+                    feed.hurry = true;
+                    break;
+                }
                 if (click && (within(tab(false), x, y) || within(tab(true), x, y))) {
                     away = within(tab(true), x, y);
                     scroll = 0;
@@ -592,7 +614,16 @@ static int pick(const char *self) {
             const bool some = !feed.windows.empty();
             const std::string line = some ? !feed.trouble.empty() ? feed.trouble : !feed.note.empty() ? feed.note : away ? "Apps you don't want to see here" : std::to_string(count) + " open" : "";
             const bool tabs = some || (!hidden.apps.empty() && feed.code.empty());
-            write(line, 20, false, kGrey, title, 36, (tabs ? tab(false).x - 16 : float(w) - kSide) - title);
+            const bool levers = tabs && feed.pointer && lever(0).x > title + 90;
+            write(line, 20, false, kGrey, title, 36, (levers ? lever(0).x - 16 : tabs ? tab(false).x - 16 : float(w) - kSide) - title);
+            if (levers) for (int i = 0; i < 2; ++i) {
+                const SDL_FRect at = lever(i);
+                const bool on = i ? feed.gaze : feed.across;
+                if (within(at, x, y)) box(at, kCard);
+                box({at.x + 10, at.y + 12, 34, 20}, on ? kAccent : kPill, 10);
+                box({at.x + (on ? 26.0f : 12.0f), at.y + 14, 16, 16}, kWhite, 8);
+                write(kSwitches[i], 18, true, on ? kWhite : kGrey, at.x + 52, at.y + 11, at.w);
+            }
             if (tabs) for (const bool second : {false, true}) {
                 const SDL_FRect at = tab(second);
                 if (second == away || within(at, x, y)) box(at, second == away ? kPill : kCard);

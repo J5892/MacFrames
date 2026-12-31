@@ -12,7 +12,7 @@ if [ "$what" = --remove ]; then
     exit
 fi
 ssh "$headset" 'mkdir -p ~/.local/share/macframes'
-scp -q ./*.h main.cpp build.sh open.sh icon.png LICENSE-frametop "$headset:.local/share/macframes/"
+scp -q ./*.h main.cpp build.sh open.sh icon.png LICENSE-frametop LICENSE-openvr "$headset:.local/share/macframes/"
 ssh "$headset" 'chmod +x ~/.local/share/macframes/*.sh && ~/.local/share/macframes/build.sh'
 [ "$what" = --files ] && exit
 ssh "$headset" 'mkdir -p ~/.local/share/applications && cat > ~/.local/share/applications/macframes.desktop <<END

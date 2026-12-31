@@ -12,6 +12,7 @@ swiftc "${flags[@]}" -D TESTS Sources/*.swift -o "$tests/Contents/MacOS/macframe
 swiftc "${flags[@]}" Sources/*.swift -o "$app/Contents/MacOS/macframes"
 swiftc "${flags[@]}" tests/decode.swift -o build/decode &
 swiftc "${flags[@]}" tests/target.swift -o build/target &
+swiftc "${flags[@]}" -parse-as-library Sources/Panels.swift tests/room.swift -o build/room &
 cp Info.plist "$app/Contents/Info.plist"
 # The icon, in the sizes macOS wants.
 icons=build/icon.iconset; mkdir -p "$icons" "$app/Contents/Resources"

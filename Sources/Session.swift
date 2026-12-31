@@ -20,6 +20,7 @@ final class Session {
     let from: Data                           // its address
     private var mine = false                 // it came to this app's own port
     private var proof: Proof?, proved: ((Bool) -> Void)?, name = ""
+    private var pointer = false              // the headset app knows of the switches for the pointer
     private var ended = false
 
     // the stream
@@ -99,6 +100,7 @@ final class Session {
         activity = nil
         link.close(why)
         if kind == .pair { pairing.leave(self); proved?(false); proved = nil }
+        if pointer { let id = number; DispatchQueue.main.async { Pointer.shared.remove(id) } }
         onEnd(self)
     }
 
@@ -151,6 +153,7 @@ final class Session {
                 guard let w = request["width"] as? Int, let h = request["height"] as? Int, (64...1024).contains(w), (64...1024).contains(h) else { throw WireError("Expected a size") }
                 kind = .grid
                 cell = (w, h)
+                pointer = request["pointer"] as? Int == 1
                 log("connection \(number): showing the headset what's open")
                 look()
             case nil: try begin(request)
@@ -159,11 +162,19 @@ final class Session {
             return
         }
         if kind == .pair { return try pair(type, body) }
-        if kind == .grid, type == "C", body == Data("again".utf8) { return look() }
+        if kind == .grid, type == "C" {
+            let words = String(decoding: body, as: UTF8.self).split(separator: " ")
+            if words == ["again"] { return look() }
+            // "pointer across 1", "pointer gaze 0"
+            guard pointer, words.count == 3, words[0] == "pointer", ["across", "gaze"].contains(words[1]), ["0", "1"].contains(words[2]) else { throw WireError("Expected a request") }
+            let (across, on) = (words[1] == "across", words[2] == "1")
+            return DispatchQueue.main.async { if across { Pointer.shared.across = on } else { Pointer.shared.follows = on } }
+        }
         guard kind == .stream, type == "C", let text = String(data: body, encoding: .utf8) else { throw WireError("Expected window input") }
         let words = text.split(separator: " ")
         switch words.first {
         case "quit": end("the headset is done")
+        case "place" where pointer, "gaze" where pointer: try room(words)
         case "attention":
             guard words.count == 2, ["hidden", "view", "focused"].contains(words[1]) else { throw WireError("Invalid attention state") }
             attention(hidden: words[1] == "hidden")
@@ -178,6 +189,36 @@ final class Session {
             Input.queue.async { [weak self] in
                 do { try input.handle(text) } catch { self?.queue.async { self?.fail("\(error)") } }
             }
+        }
+    }
+
+    // MARK: the panel in the room, and the eyes (see Pointer)
+
+    /// "place" and twelve numbers (Panel's), or "place off"; "gaze" and six, from where and which way, or "gaze off".
+    private func room(_ words: [Substring]) throws {
+        let id = number, numbers = words.dropFirst().compactMap { Double($0) }
+        if words.count == 2, words[1] == "off" {
+            let place = words[0] == "place"
+            return DispatchQueue.main.async { if place { Pointer.shared.place(id, nil) } else { Pointer.shared.lookedAway(id) } }
+        }
+        guard numbers.count == words.count - 1, numbers.allSatisfy({ $0.isFinite && abs($0) < 100 }) else { throw WireError("Invalid place") }
+        if words[0] == "place" {
+            guard let panel = Panel(numbers) else { throw WireError("Invalid place") }
+            DispatchQueue.main.async { Pointer.shared.place(id, panel) }
+        } else {
+            guard numbers.count == 6 else { throw WireError("Invalid gaze") }
+            let eye = SIMD3(numbers.prefix(3)), way = SIMD3(numbers.suffix(3))
+            guard (0.5...1.5).contains((way * way).sum()) else { throw WireError("Invalid gaze") }
+            DispatchQueue.main.async { Pointer.shared.look(id, from: eye, along: way) }
+        }
+    }
+
+    /// The switches changed. The grid has them in its next list.
+    func pointerChanged(_ state: [String: Any]) {
+        queue.async {
+            guard self.pointer, !self.ended else { return }
+            if self.kind == .stream, self.window != nil { self.link.send(Wire.json(["version": 1, "pointer": state])) }
+            if self.kind == .grid { self.look() }
         }
     }
 
@@ -238,6 +279,7 @@ final class Session {
         looking = true
         let shareable = options.only ? [] : WindowInfo.shareable()
         var message: [String: Any] = ["version": 1, "windows": described(shareable)]
+        if pointer { message["pointer"] = DispatchQueue.main.sync { Pointer.shared.state } }
         if !options.only, !CGPreflightScreenCaptureAccess() { message["note"] = "For pictures, allow Screen Recording in MacFrames' menu on the Mac" }
         let list = (try? JSONSerialization.data(withJSONObject: message, options: .sortedKeys)) ?? Data()
         if list != listed { listed = list; link.send(Wire.packet("J", list)) }
@@ -301,8 +343,13 @@ final class Session {
             if !found.onScreen { Input.queue.async { AX.raise(found.id, pid: found.pid) } }  // out of the Dock
         }
         kind = .stream
+        pointer = request["pointer"] as? Int == 1
         log("connection \(number): streaming a window of \(window?.app ?? "the test picture") at up to \(fps) fps, \(bitrate) kbit/s")
         startCapture()
+        if pointer, let window {
+            let id = number
+            link.send(Wire.json(["version": 1, "pointer": DispatchQueue.main.sync { Pointer.shared.add(id, window); return Pointer.shared.state }]))
+        }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
         timer.setEventHandler { [weak self] in self?.tick() }

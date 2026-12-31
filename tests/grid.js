@@ -34,7 +34,7 @@ tls.createServer({ cert: fs.readFileSync(`${dir}/host.pem`), key: fs.readFileSyn
     if (first) {
       const [w, h] = [JSON.parse(said).width, JSON.parse(said).height]
       if (!(w > 100 && h > 100)) return s.destroy()
-      s.write(packet('J', Buffer.from(JSON.stringify({ version: 1, windows }))))
+      s.write(packet('J', Buffer.from(JSON.stringify({ version: 1, windows, pointer: { across: true, gaze: false } }))))
       for (const [app, png] of Object.entries(icons)) if (png) s.write(named('icon:' + app, png))
       pictures.forEach((p, i) => p && s.write(named(id(i), p)))
     } else s.write(named(id(0), pictures[demo ? 0 : 1]))   // (the first window looks different the second time)

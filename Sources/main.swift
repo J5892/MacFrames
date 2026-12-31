@@ -72,6 +72,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         log("started: Screen Recording \(CGPreflightScreenCaptureAccess() ? "allowed" : "not allowed"), \(Permission.inputName) \(AX.allowed ? "allowed" : "not allowed")")
         server.start()
+        Pointer.shared.onChange = { [server] in server.sessions.forEach { $0.pointerChanged(Pointer.shared.state) } }
+        if !headless { Pointer.shared.remember(); Pointer.shared.shortcuts() }
         if !headless, !SetupWindow.done || !UserDefaults.standard.bool(forKey: "welcomed") {
             UserDefaults.standard.set(true, forKey: "welcomed")
             setup.show()
@@ -176,6 +178,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add("Forget \(headset.name)", #selector(forget(_:)))
             menu.items.last?.representedObject = headset.cert
         }
+        menu.addItem(.separator())
+        add("Move the pointer between panels", #selector(toggleAcross), on: Pointer.shared.across)
+        menu.items.last?.keyEquivalent = "p"; menu.items.last?.keyEquivalentModifierMask = [.control, .option, .command]
+        add("Move the pointer to the panel I look at", #selector(toggleGaze), on: Pointer.shared.follows)
+        menu.items.last?.keyEquivalent = "g"; menu.items.last?.keyEquivalentModifierMask = [.control, .option, .command]
         // (for finding out what's wrong, so it's only there with Option held, or while it's on)
         if server.options.pattern || NSEvent.modifierFlags.contains(.option) { add("Offer a test picture", #selector(togglePattern), on: server.options.pattern) }
         menu.addItem(.separator())
@@ -185,6 +192,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showSetup() { setup.show() }
+    @objc func toggleAcross() { Pointer.shared.across.toggle() }
+    @objc func toggleGaze() { Pointer.shared.follows.toggle() }
     @objc func toggleLogin() { Login.toggle() }
     @objc func about() {
         NSApp.activate(ignoringOtherApps: true)

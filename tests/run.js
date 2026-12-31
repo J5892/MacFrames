@@ -71,6 +71,24 @@ const tests = {
     c.send('C', 'attention view'); const back = await c.collect(1000); c.close()
     assert.equal(back[0].type, 'J'); assert.equal(back[1].data[4] >> 1 & 63, 32); assert(back.length > 30)
   },
+  async 'the switches for the pointer, only for an app that knows them'() {
+    const c = await open(), lists = async () => (await c.collect(700)).filter(p => p.type === 'J').map(json).filter(j => j.windows)
+    c.send('J', { version: 1, op: 'grid', width: 400, height: 250, pointer: 1 }); assert.deepEqual((await lists())[0].pointer, { across: false, gaze: false })
+    c.send('C', 'pointer across 1'); assert.deepEqual((await lists()).at(-1).pointer, { across: true, gaze: false })
+    c.send('C', 'pointer gaze 1'); assert.deepEqual((await lists()).at(-1).pointer, { across: true, gaze: true })
+    c.send('C', 'pointer across 0'); c.send('C', 'pointer gaze 0'); assert.deepEqual((await lists()).at(-1).pointer, { across: false, gaze: false })
+    c.send('C', 'pointer sideways 1'); assert(json((await c.collect(500)).at(-1)).error); c.close()
+    const old = await open(); old.send('J', { version: 1, op: 'grid', width: 400, height: 250 }); assert(!('pointer' in json(await old.next()))); await old.collect(300)
+    old.send('C', 'pointer across 1'); assert(json((await old.collect(500)).at(-1)).error); old.close()
+  },
+  async 'places and looks are taken, nonsense ends it, and an older app can\'t send them'() {
+    const c = await start({}, { pointer: 1 }); await c.next()
+    c.send('C', 'place -0.5 0.9 -1.3 0.98 0 0 0 0.55 0 0 1.2 0'); c.send('C', 'gaze 0 1.2 0 0 0 -1'); c.send('C', 'place off'); c.send('C', 'gaze off')
+    assert((await c.collect(500)).every(p => p.type === 'V')); assert(!c.closed)
+    for (const bad of ['place 1 2 3', 'place 0 0 0 0 0 0 0 0 0 0 0 0', 'place nan 0 0 1 0 0 0 1 0 0 0 0', 'gaze 0 0 0 0 0 0', 'gaze 1 2', 'place 1e9 0 0 1 0 0 0 1 0 0 0 0']) {
+      const b = await start({}, { pointer: 1 }); await b.next(); b.send('C', bad); assert((await b.collect(600)).some(p => p.type === 'J' && json(p).error), bad); b.close()
+    }
+  },
   async 'the grid: the list, a picture of each window, and a new one when asked again'() {
     const c = await open(); c.send('J', { version: 1, op: 'grid', width: 400, height: 250 })
     const picture = p => { const n = p.data[0]; return { name: p.data.subarray(1, 1 + n).toString(), jpeg: p.data.subarray(1 + n) } }

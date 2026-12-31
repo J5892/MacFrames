@@ -26,7 +26,7 @@ install -m 755 source/flatpak-run.sh app/files/bin/macframes
 # (the one library SteamOS has and the Flatpak runtime doesn't)
 cp -L /usr/lib/libjansson.so.4 app/files/lib/
 cp /usr/share/licenses/jansson/LICENSE $share/licenses/$id/LICENSE-jansson
-cp source/LICENSE source/LICENSE-frametop $share/licenses/$id/
+cp source/LICENSE source/LICENSE-frametop source/LICENSE-openvr $share/licenses/$id/
 cp source/icon.png $share/icons/hicolor/256x256/apps/$id.png
 cat > $share/applications/$id.desktop <<END
 [Desktop Entry]
@@ -61,9 +61,11 @@ runtime=org.freedesktop.Platform/aarch64/26.08
 sdk=org.freedesktop.Sdk/aarch64/26.08
 END
 # The network; SteamVR's windows; the video decoder (/dev/video-dec0: no narrower permission has it);
-# gamescope's setting for the panels' edges; this app's pairing; the one Frametop saved, to read.
+# gamescope's setting for the panels' edges; this app's pairing; the one Frametop saved, to read. SteamVR's
+# library and the memory it shares with apps: where the panels are, and where the eyes look (vr.h).
 flatpak build-finish app --command=macframes --share=network --share=ipc --socket=x11 --device=all \
-    --filesystem=xdg-run/gamescope-0 --filesystem='~/.config/macframes:create' --filesystem='~/.local/share/frametop-stream:ro'
+    --filesystem=xdg-run/gamescope-0 --filesystem='~/.config/macframes:create' --filesystem='~/.local/share/frametop-stream:ro' \
+    --device=shm --filesystem=/opt/steamvr:ro --env=VR_OVERRIDE=/opt/steamvr
 flatpak build-export "${sign[@]}" repo app stable
 flatpak build-bundle repo MacFrames.flatpak $id stable "${public[@]}" --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 ls -l MacFrames.flatpak

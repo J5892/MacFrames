@@ -30,6 +30,8 @@ extern "C" {
 #include "keys.h"
 #include "own.h"
 #include "session.h"
+static void say(const std::string &text);
+#include "vr.h"
 
 using Clock = std::chrono::steady_clock;
 static double now() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
@@ -108,6 +110,7 @@ public:
     std::string app() { std::lock_guard hold(lock); return name; }
     bool isLive() { std::lock_guard hold(lock); return live; }
     std::atomic<bool> closed{false};    // the window is gone, for good
+    std::atomic<bool> across{false}, gaze{false};   // whether the Mac's pointer goes from panel to panel, and where the eyes go
 
 private:
     const std::string window;
@@ -158,8 +161,8 @@ private:
         const auto reached = reach(options.mac);
         Link &link = *reached;
         restart = false;
-        json_t *ask = json_pack("{s:i, s:s, s:i, s:i, s:i, s:i, s:b}", "version", 1, "window", window.c_str(), "width", 1920, "height", 1080,
-                                "fps", options.fps, "bitrate", options.bitrate, "follow_window", 1);
+        json_t *ask = json_pack("{s:i, s:s, s:i, s:i, s:i, s:i, s:b, s:i}", "version", 1, "window", window.c_str(), "width", 1920, "height", 1080,
+                                "fps", options.fps, "bitrate", options.bitrate, "follow_window", 1, "pointer", 1);
         char *body = json_dumps(ask, JSON_COMPACT);
         json_decref(ask);
         link.send('J', body);
@@ -193,6 +196,13 @@ private:
                 if (packet.type == 'J') {
                     json_t *j = parsed(packet);
                     const std::string error = text(j, "error");
+                    // What the Mac's pointer goes by, on or off (see vr.h). It says so only to an app that asked.
+                    if (json_t *wanted = json_object_get(j, "pointer"); json_is_object(wanted)) {
+                        across = json_is_true(json_object_get(wanted, "across")), gaze = json_is_true(json_object_get(wanted, "gaze"));
+                        json_decref(j);
+                        waiting.pop_front();
+                        continue;
+                    }
                     if (error.empty()) {
                         width = int(json_integer_value(json_object_get(j, "width")));
                         height = int(json_integer_value(json_object_get(j, "height")));
@@ -519,6 +529,7 @@ static int show() {
     SDL_SetX11EventHook(onX, nullptr);
     Drawing screen;
     Stream stream(options.window, pictureEvent);
+    Room room([&](const std::string &c) { stream.command(c); });
     Picture current;
     std::set<int> buttons;
     float x = 0, y = 0;
@@ -584,6 +595,13 @@ static int show() {
             typed.commands.clear();
         }
         if (moved) place();
+
+        // The place in the room is only needed while the Mac's pointer goes by it, and only if it's there to say it to.
+        const bool live = stream.isLive();
+        room.width = current.width, room.height = current.height;
+        room.panels = live && (stream.across || stream.gaze), room.gaze = live && stream.gaze;
+        if (room.naming == Room::Wanted) SDL_SetWindowTitle(window, room.token.c_str()), room.naming = Room::Set;
+        else if (room.naming == Room::Found) SDL_SetWindowTitle(window, title.c_str()), room.naming = Room::Named;
 
         Picture next;
         if (stream.take(next)) {

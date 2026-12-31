@@ -81,11 +81,15 @@ final class Input {
         if number > 1 { e.setIntegerValueField(.mouseEventButtonNumber, value: Int64(number)) }
         if clicks > 0 { e.setIntegerValueField(.mouseEventClickState, value: Int64(clicks)) }
         e.flags = modifiers
+        e.setIntegerValueField(.eventSourceUserData, value: Pointer.mark)
         e.post(tap: .cghidEventTap)
+        let id = window.id
+        DispatchQueue.main.async { Pointer.shared.laserMoved(id) }
     }
 
     private func move() {
         guard AX.allowed, let p = point() else { return }
+        if buttons.isEmpty, Pointer.mouseIsBusy { return }
         if buttons.contains(0) { post(.leftMouseDragged, p, .left) }
         else if buttons.contains(1) { post(.rightMouseDragged, p, .right) }
         else if let other = buttons.first { post(.otherMouseDragged, p, .center, number: other) }
