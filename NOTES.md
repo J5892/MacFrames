@@ -7,6 +7,8 @@ New, both off until you switch them on at the top of the grid. Update both the M
 - The pointer only shows in the panel it's in, not in the windows behind it too.
 - The Flatpak is signed now.
 
+**Known problem:** with a game running on the headset, its graphics chip can hang again and again, which freezes everything and can end in a restart. Close MacFrames' panels and its grid before you play. This is being looked into.
+
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 
 **In the headset:** open `MacFrames.flatpak`, or run this in Konsole:
