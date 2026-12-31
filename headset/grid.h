@@ -471,6 +471,8 @@ static int pick(const char *self) {
     };
     // The two switches for the Mac's pointer, left of the tabs.
     static const char *const kSwitches[2] = {"3D pointer", "Follow my eyes"};
+    static const char *const kNotes[2][2] = {{"Move your Mac's mouse past a window's edge", "to go on in the panel next to it."},
+                                             {"Look at another panel, then move your Mac's", "mouse: the pointer jumps there."}};
     auto lever = [&](int i) -> SDL_FRect {
         const float b = wide(kSwitches[1], 18) + 62, a = wide(kSwitches[0], 18) + 62, end = tab(false).x - 24;
         return i ? SDL_FRect{end - b, 26, b, 44} : SDL_FRect{end - b - 6 - a, 26, a, 44};
@@ -623,6 +625,13 @@ static int pick(const char *self) {
                 box({at.x + 10, at.y + 12, 34, 20}, on ? kAccent : kPill, 10);
                 box({at.x + (on ? 26.0f : 12.0f), at.y + 14, 16, 16}, kWhite, 8);
                 write(kSwitches[i], 18, true, on ? kWhite : kGrey, at.x + 52, at.y + 11, at.w);
+            }
+            // What the switch that's pointed at does.
+            if (levers) for (int i = 0; i < 2; ++i) if (const SDL_FRect at = lever(i); within(at, x, y)) {
+                const float broad = std::max(wide(kNotes[i][0], 18), wide(kNotes[i][1], 18)) + 36, left = std::min(at.x, float(w) - kSide - broad);
+                box({left - 1, at.y + 51, broad + 2, 78}, kAccent, 12);
+                box({left, at.y + 52, broad, 76}, kCard, 12);
+                for (int k = 0; k < 2; ++k) write(kNotes[i][k], 18, false, kWhite, left + 18, at.y + 63 + float(k) * 26, broad);
             }
             if (tabs) for (const bool second : {false, true}) {
                 const SDL_FRect at = tab(second);
