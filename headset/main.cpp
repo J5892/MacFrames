@@ -613,6 +613,9 @@ static int show() {
             SDL_GetWindowSize(window, &w, &h);
             if (w != current.width || h != current.height) {
                 SDL_SetWindowSize(window, current.width, current.height);
+                // All of it on the screen: past its edge the laser can't go, and gamescope puts a window right only once.
+                if (SDL_Rect screen; SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &screen))
+                    SDL_SetWindowPosition(window, screen.x + std::max(0, (screen.w - current.width) / 2), screen.y + std::max(0, (screen.h - current.height) / 2));
                 SDL_SyncWindow(window);
                 again = true;
             }
