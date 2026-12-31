@@ -90,7 +90,7 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 - **The Mac's menu bar**, perhaps as a panel of its own that grows when a menu opens from it.
 - **One pointer across panels**: the Mac's pointer moves from one panel to the next as they're placed in the headset, even if those windows are on different displays on the Mac. With a quick switch for it in the headset, perhaps on each panel.
 - **Look to point**: the pointer goes to the panel you're looking at, with the Frame's eye tracking, if SteamVR lets an app like this one read it.
-- **Updates by themselves**, for the Mac app and the headset app.
+- **Automatic updates** for the Mac app and the headset app.
 - **Sound** (low priority).
 
 ## Update or remove
