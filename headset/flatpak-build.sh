@@ -63,9 +63,11 @@ END
 # The network; SteamVR's windows; the video decoder (/dev/video-dec0: no narrower permission has it);
 # gamescope's setting for the panels' edges; this app's pairing; the one Frametop saved, to read. SteamVR's
 # library and the memory it shares with apps: where the panels are, and where the eyes look (vr.h).
+# OpenGL goes through Vulkan (zink), as in SteamOS itself: the runtime would take its freedreno driver, which
+# hangs the graphics chip again and again while a game draws, and with it the whole headset.
 flatpak build-finish app --command=macframes --share=network --share=ipc --socket=x11 --device=all \
     --filesystem=xdg-run/gamescope-0 --filesystem='~/.config/macframes:create' --filesystem='~/.local/share/frametop-stream:ro' \
-    --device=shm --filesystem=/opt/steamvr:ro --env=VR_OVERRIDE=/opt/steamvr
+    --device=shm --filesystem=/opt/steamvr:ro --env=VR_OVERRIDE=/opt/steamvr --env=MESA_LOADER_DRIVER_OVERRIDE=zink
 flatpak build-export "${sign[@]}" repo app stable
 flatpak build-bundle repo MacFrames.flatpak $id stable "${public[@]}" --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 ls -l MacFrames.flatpak
