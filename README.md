@@ -116,7 +116,7 @@ On the Mac, quit MacFrames, then delete it from Applications, and `~/Library/App
 
 ## Credits
 
-The protocol and its rules for resizing and hidden panels are from utrack's [KWin Window Stream](https://github.com/utrack/kwin-window-stream) (MIT). The headset app's decoder is cut down from Frametop's (MIT, `headset/LICENSE-frametop`). Raising one window by its number follows [Frame Control](https://github.com/saphid/frame-control)'s Mac view (MIT).
+The protocol and its rules for resizing and hidden panels are from utrack's [KWin Window Stream](https://github.com/utrack/kwin-window-stream) (MIT). The headset app's decoder is cut down from Frametop's (MIT, `headset/LICENSE-frametop`). The few lines that bring one exact window to the front on the Mac are from [Frame Control](https://github.com/saphid/frame-control) (MIT, `Sources/LICENSE-frame-control`), which can also show Mac windows in the headset.
 
 ## License
 

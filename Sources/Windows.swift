@@ -225,6 +225,7 @@ enum AX {
         return windowOf?(value as! AXUIElement, &id) == .success ? id : nil
     }
 
+    /// These steps and their order are Frame Control's (MIT, see LICENSE-frame-control).
     static func raise(_ id: CGWindowID, pid: pid_t) {
         if let w = windows(pid).first(where: { $0.id == id })?.element {
             if flag(w, kAXMinimizedAttribute) { AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
