@@ -1,6 +1,8 @@
 // decode FILE.hevc OUT.png: decodes an Annex-B HEVC file, prints how many pictures and their size,
 // and writes the last one. With a third argument it also prints, for each picture, how many in a thousand of
-// its pixels differ clearly from the first's: all but the edges and the bottom 40 rows, then the edges.
+// its pixels differ clearly from the first's: all but the edges and the bottom 40 rows, then the edges. With "parts" and
+// a JSON list of [x, y, width, height], instead: each one's middle color in the last picture, and how many in a million
+// of the pixels outside them aren't black. OUT "-" writes nothing.
 import AppKit
 import VideoToolbox
 
@@ -46,11 +48,20 @@ for u in units {
     CMBlockBufferReplaceDataBytes(with: &bytes, blockBuffer: block!, offsetIntoDestination: 0, dataLength: size)
     CMSampleBufferCreateReady(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &sample)
     let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample!, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
-        if status == noErr, let image { count += 1; last = image; if CommandLine.arguments.count > 3 { compare(image) } } else { failed += 1 }
+        if status == noErr, let image { count += 1; last = image; if CommandLine.arguments.count == 4 { compare(image) } } else { failed += 1 }
     }
     if status != noErr { failed += 1 }
 }
 guard let last else { print("nothing decoded, \(failed) failed"); exit(1) }
 print("decoded \(count), failed \(failed), \(CVPixelBufferGetWidth(last))x\(CVPixelBufferGetHeight(last))")
+if CommandLine.arguments.count > 4, let parts = try JSONSerialization.jsonObject(with: Data(CommandLine.arguments[4].utf8)) as? [[Int]] {
+    CVPixelBufferLockBaseAddress(last, .readOnly)
+    let w = CVPixelBufferGetWidth(last), h = CVPixelBufferGetHeight(last), row = CVPixelBufferGetBytesPerRow(last), p = CVPixelBufferGetBaseAddress(last)!.assumingMemoryBound(to: UInt8.self)
+    for r in parts { let q = p + (r[1] + r[3] / 2) * row + (r[0] + r[2] / 2) * 4; print("part", q[2], q[1], q[0]) }
+    var lit = 0, all = 0
+    for y in 0..<h { for x in 0..<w where !parts.contains(where: { x >= $0[0] - 24 && x < $0[0] + $0[2] + 24 && y >= $0[1] - 12 && y < $0[1] + $0[3] + 24 }) { let q = p + y * row + x * 4; all += 1; if max(q[0], q[1], q[2]) > 24 { lit += 1 } } }
+    print("outside", lit * 1_000_000 / max(1, all))
+}
+if CommandLine.arguments[2] == "-" { exit(0) }
 let rep = NSBitmapImageRep(ciImage: CIImage(cvPixelBuffer: last))
 try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))

@@ -8,8 +8,9 @@ final class Input {
     private static let source = CGEventSource(stateID: .hidSystemState)
     private static var lastDown = (time: 0.0, point: CGPoint.zero, button: 0, count: 0)
 
-    private let window: WindowInfo
-    private var video: (width: Int, height: Int)
+    private let window: WindowInfo, strip: Strip?
+    private var video: (width: Int, height: Int), whole: (width: Int, height: Int), above = 0   // the window's part of the picture, all of it, and the strip on top
+    private var onStrip: Set<Int> = [], stripAt = CGPoint.zero   // buttons that went down there
     private var buttons = Set<Int>(), keys = Set<Int>()
     private var at: (x: Double, y: Double)?
     private var press: (frame: CGRect, video: (width: Int, height: Int))?   // when the button went down
@@ -17,9 +18,15 @@ final class Input {
     private var focusedUntil = 0.0
     private var repeatTimer: DispatchSourceTimer?
 
-    init(_ window: WindowInfo, video: (width: Int, height: Int)) { self.window = window; self.video = video }
+    init(_ window: WindowInfo, video: (width: Int, height: Int), strip: Strip?) { self.window = window; self.strip = strip; self.video = video; whole = video; resized(video) }
 
-    func resized(_ size: (width: Int, height: Int)) { video = size }
+    func resized(_ size: (width: Int, height: Int)) {
+        whole = size
+        above = strip == nil ? 0 : Int((Strip.height * scale).rounded())
+        video = (size.width, max(2, size.height - above))
+    }
+    /// Pixels of the picture for each point of the window.
+    private var scale: Double { Double(whole.width) / max(1, Wire.shown(WindowInfo.one(window.id)?.frame.size ?? window.frame.size, scale: options.scale).width) }
 
     /// One command. Throws for one that isn't in the protocol, which ends the connection.
     func handle(_ message: String) throws {
@@ -34,15 +41,79 @@ final class Input {
         }
         switch (words.first ?? "", words.count) {
         case ("blur", 1): release()
-        case ("move", 3): at = (try number(1), try number(2)); move()
-        case ("button", 3): let p = try pressed(); button(p.code, p.down)
+        case ("move", 3): at = (try number(1), try number(2) - Double(above)); if !stripMoved() { move() }
+        case ("button", 3): let p = try pressed(); if !stripPressed(p.code - 272, p.down) { button(p.code, p.down) }
         case ("key", 3): let p = try pressed(); key(p.code, p.down)
         case ("scroll", 3):
             let x = try number(1), y = try number(2)
             guard abs(x) <= 100, abs(y) <= 100 else { throw WireError("a bad scroll amount") }
-            scroll(x, y)
+            if case .outside? = stripHit() { if strip?.isOpen != true { scroll(x, y) } } else { scroll(x, y) }
         default: throw WireError("an unknown input command")
         }
+    }
+
+    // MARK: the strip on top, and what's open from it
+
+    /// Nil without a strip.
+    private func stripHit() -> Strip.Hit? {
+        guard let strip, let at else { return nil }
+        return strip.hit(CGPoint(x: at.x / scale, y: at.y / scale))
+    }
+
+    private func stripMoved() -> Bool {
+        guard buttons.isEmpty, let strip, let hit = stripHit() else { return false }
+        switch hit {
+        case .part(let part):
+            strip.point(at: part)
+            // With a menu open, the next one opens as soon as it's pointed at.
+            if strip.isOpen, !strip.isOpen(part), let p = strip.real(part) { post(.mouseMoved, p, .left); strip.opened(part) }
+        case .open(let p): strip.point(at: nil); stripAt = p; post(onStrip.isEmpty ? .mouseMoved : .leftMouseDragged, p, .left)
+        case .empty: strip.point(at: nil)
+        case .outside: strip.point(at: nil); return strip.isOpen
+        }
+        return true
+    }
+
+    private func stripPressed(_ n: Int, _ down: Bool) -> Bool {
+        guard AX.allowed, (0...4).contains(n) else { return false }
+        if !down {
+            guard onStrip.remove(n) != nil else { return false }
+            if n == 0, stripAt != .zero { post(.leftMouseUp, stripAt, .left, clicks: 1) }
+            stripAt = .zero
+            return true
+        }
+        guard buttons.isEmpty, let strip, let hit = stripHit() else { return false }
+        if case .outside = hit, !strip.isOpen { return false }
+        onStrip.insert(n); stripAt = .zero
+        guard n == 0 else { return true }
+        switch hit {
+        case .part(let part): if strip.isOpen(part) { shut(strip) } else { open(part, of: strip) }
+        case .open(let p): stripAt = p; post(.mouseMoved, p, .left); post(.leftMouseDown, p, .left, clicks: 1)
+        case .empty, .outside: if strip.isOpen { shut(strip) }   // (as a click beside a menu does)
+        }
+        return true
+    }
+
+    private func shut(_ strip: Strip) {
+        for down in [true, false] { postKey(kVK_Escape, down, again: false) }
+        strip.opened(nil)
+    }
+
+    private func open(_ part: Strip.Part, of strip: Strip) {
+        if strip.isOpen { shut(strip); usleep(60_000) }
+        // The bar shows the menus of the app that's in front.
+        if case .menu = part, NSWorkspace.shared.frontmostApplication?.processIdentifier != window.pid || AX.focusedWindow(window.pid) != window.id {
+            AX.raise(window.id, pid: window.pid)
+            for _ in 0..<40 where NSWorkspace.shared.frontmostApplication?.processIdentifier != window.pid { usleep(15_000) }
+            usleep(80_000)   // (and has to draw them)
+        }
+        guard let p = strip.real(part) else { return log("input: a menu isn't where it was") }
+        strip.opened(part)
+        let bar = Int(CGWindowLevelForKey(.mainMenuWindow)), icon = Int(CGWindowLevelForKey(.statusWindow))
+        if WindowInfo.all(onScreen: true).contains(where: { ($0.layer == bar || $0.layer == icon) && $0.frame.contains(p) }) {
+            post(.mouseMoved, p, .left)
+            post(.leftMouseDown, p, .left, clicks: 1); usleep(30_000); post(.leftMouseUp, p, .left, clicks: 1)
+        } else { DispatchQueue.global().async { strip.pressByName(part) } }   // (it can take as long as the menu is open)
     }
 
     // MARK: the pointer
@@ -147,6 +218,7 @@ final class Input {
 
     /// Typing goes to whatever has the focus, so this window gets it first. False if it can't.
     private func focus() -> Bool {
+        if strip?.isOpen == true { return true }   // (an open menu has the keys)
         if now() < focusedUntil { return true }
         for attempt in 0..<25 {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == window.pid, AX.focusedWindow(window.pid) == window.id {
@@ -202,6 +274,8 @@ final class Input {
         repeatTimer = nil
         for code in keys { keys.remove(code); if let mac = Self.keyCodes[code] { postKey(mac, false, again: false) } }
         for n in buttons { button(272 + n, false) }
+        for n in onStrip { _ = stripPressed(n, false) }
+        strip?.point(at: nil)
         buttons.removeAll()
         press = nil
         focusedUntil = 0

@@ -196,6 +196,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.items.last?.representedObject = headset.cert
         }
         menu.addItem(.separator())
+        add("Menus on top of each window", #selector(toggleMenus), on: Strip.on)
         add("Move the pointer between panels", #selector(toggleAcross), on: Pointer.shared.across)
         menu.items.last?.keyEquivalent = "p"; menu.items.last?.keyEquivalentModifierMask = [.control, .option, .command]
         add("Move the pointer to the panel I look at", #selector(toggleGaze), on: Pointer.shared.follows)
@@ -217,6 +218,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleDaily() { Updates.daily.toggle() }
     @objc func toggleAlone() { Updates.alone.toggle() }
     @objc func closePanels() { server.closePanels() }
+    @objc func toggleMenus() { Strip.on.toggle(); server.sessions.forEach { $0.stripChanged() } }
     @objc func toggleAcross() { Pointer.shared.across.toggle() }
     @objc func toggleGaze() { Pointer.shared.follows.toggle() }
     @objc func toggleLogin() { Login.toggle() }

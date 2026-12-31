@@ -1,4 +1,4 @@
-// node tests/real.js picture|bubble|input [APP]: the same from the headset's side with a real window, one of
+// node tests/real.js picture|bubble|menus|input [APP]: the same from the headset's side with a real window, one of
 // tests/target.swift. It uses the tests' build, which has the installed app's permissions if both are signed with one certificate; "input" takes the
 // pointer and the keyboard for half a minute.
 const { connect, pinOf } = require('./client'), { execFileSync, spawn, execSync } = require('child_process')
@@ -46,6 +46,7 @@ const main = async () => {
   if (meta.error) throw new Error(meta.error)
   if (phase === 'picture') await pictures()
   else if (phase === 'bubble') await bubble()
+  else if (phase === 'menus') await menus()
   else await inputs()
 
   async function pictures() {
@@ -74,6 +75,17 @@ const main = async () => {
       const r = picture(await c.collect(2000), 'panel'); tell('panel 0'); await c.collect(1000); return r
     })
     await check('closing it says so', async () => { tell('quit'); const v = await c.collect(1500); assert.match(v.filter(p => p.type === 'J').map(p => json(p).error).join(), /closed/) })
+  }
+  async function menus() {   // the strip with the app's menus, for this project's own headset app
+    const b = await open(), v = []; let m
+    await check('its menus are in a strip on top of the window', async () => {
+      b.send('J', { version: 1, window: id, width: 1280, height: 720, fps: 60, bitrate: 30000, pointer: 1 }); v.push(...await b.collect(3500)); m = json(v.find(p => p.type === 'J')); assert(!m.error, m.error)
+      assert.deepEqual([m.width, m.height], [meta.width, meta.height + 28]); fs.writeFileSync(`${dir}/menus.hevc`, Buffer.concat(v.filter(p => p.type === 'V').map(p => p.data)))
+      const out = execFileSync(`${root}/build/decode`, [`${dir}/menus.hevc`, `${root}/build/menus.png`, 'parts', JSON.stringify([[300, 0, 4, 4], [100, 100, 4, 4], [300, 100, 4, 4], [500, 100, 4, 4]])]).toString()
+      const [strip, red, green, blue] = out.split('\n').filter(l => l.startsWith('part')).map(l => l.split(' ').slice(1).map(Number))
+      assert(Math.max(...strip) < 70 && strip[2] > 25, 'the strip is ' + strip); assert(red[0] > 200 && green[1] > 200 && blue[2] > 200, 'the window is ' + [red, green, blue].join(' | ')); return `${m.width}x${m.height}`
+    })
+    b.close()
   }
   async function bubble() {
     const v = []

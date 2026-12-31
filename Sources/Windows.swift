@@ -193,6 +193,19 @@ enum AX {
         }
     }
 
+    static func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    /// Where it is on the desktop.
+    static func frame(_ element: AXUIElement) -> CGRect? {
+        var p = CGPoint.zero, s = CGSize.zero
+        guard let at = value(element, kAXPositionAttribute), let size = value(element, kAXSizeAttribute), CFGetTypeID(at) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+              AXValueGetValue(at as! AXValue, .cgPoint, &p), AXValueGetValue(size as! AXValue, .cgSize, &s) else { return nil }
+        return CGRect(origin: p, size: s)
+    }
+
     static func flag(_ element: AXUIElement, _ name: String) -> Bool {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success && (value as? Bool ?? false)
