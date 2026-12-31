@@ -16,6 +16,7 @@ final class Pointer {
     private var monitors: [Any] = []
     private var inside: Int? { didSet { let id = across || follows ? inside.flatMap { windows[$0]?.id } : nil; Self.lock.withLock { Self.holder = id } } }   // the panel whose window the pointer is in
     private var last = CGPoint.zero, moved = 0.0, laser = 0.0, locked = 0.0, push = 0.0
+    private var away: [CGWindowID: CGRect] = [:]         // those on a desktop that isn't shown now
     private var frames: [CGWindowID: CGRect] = [:], framesAt = 0.0, looked = 0.0
     private static let source: CGEventSource? = {
         let s = CGEventSource(stateID: .hidSystemState)
@@ -95,13 +96,13 @@ final class Pointer {
         guard e.type == .mouseMoved, NSEvent.pressedMouseButtons == 0, t - laser > 0.4, t > locked else { push = 0; return }
         if t - framesAt > 0.1 {
             framesAt = t
-            frames = [:]
-            for w in windows.values where w.panel != nil { if let i = WindowInfo.one(w.id), i.onScreen { frames[w.id] = i.frame } }
+            frames = [:]; away = [:]
+            for w in windows.values where w.panel != nil { if let i = WindowInfo.one(w.id) { if i.onScreen { frames[w.id] = i.frame } else { away[w.id] = i.frame } } }
         }
         // Only over to another panel, and only when the mouse is taken up again: looking about moves nothing.
-        if follows, rested > 0.3, let on = gaze.rests(t), on.id != here(last == .zero ? p : last), let w = windows[on.id], let f = frames[w.id], !busy() {
+        if follows, rested > 0.3, let on = gaze.rests(t), on.id != here(last == .zero ? p : last), let w = windows[on.id], let f = frames[w.id] ?? away[w.id], !busy() {
             // Not to the very edge, where the next move would lead out again.
-            return go(on.id, w, CGPoint(x: f.minX + f.width * min(max(on.u, 0.04), 0.96), y: f.maxY - f.height * min(max(on.v, 0.04), 0.96)), "looked at")
+            return go(on.id, w, f, min(max(on.u, 0.04), 0.96), min(max(on.v, 0.04), 0.96), "looked at")
         }
         guard across else { if let now = inside, !contains(now, p) { inside = nil }; return }
         if let now = inside, contains(now, p) {
@@ -172,14 +173,17 @@ final class Pointer {
         guard let w = windows[session], let f = frames[w.id], f.width > 1, f.height > 1 else { return }
         let u = min(max((p.x - f.minX) / f.width, 0), 1), v = min(max((f.maxY - p.y) / f.height, 0), 1)
         let from: (Double, Double) = switch edge { case .left: (0, v); case .right: (1, v); case .top: (u, 1); case .bottom: (u, 0) }
-        // (only those whose window can be pointed at now)
-        let there = windows.filter { frames[$0.value.id] != nil }.compactMapValues(\.panel)
-        guard let to = Panels.next(from: session, from.0, from.1, through: edge, in: there), let next = windows[to.id], let g = frames[next.id], !busy() else { return }
-        go(to.id, next, CGPoint(x: min(max(g.minX + g.width * to.u, g.minX + 4), g.maxX - 5), y: min(max(g.maxY - g.height * to.v, g.minY + 4), g.maxY - 5)), "next to it")
+        let there = windows.filter { frames[$0.value.id] != nil || away[$0.value.id] != nil }.compactMapValues(\.panel)
+        guard let to = Panels.next(from: session, from.0, from.1, through: edge, in: there), let next = windows[to.id], let g = frames[next.id] ?? away[next.id], !busy() else { return }
+        go(to.id, next, g, to.u, to.v, "next to it")
     }
 
-    private func go(_ session: Int, _ w: Window, _ p: CGPoint, _ why: String) {
-        guard AX.allowed, let e = CGEvent(mouseEventSource: Self.source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
+    /// Puts the pointer into a panel's window, at a part of its width from the left and of its height from below.
+    private func go(_ session: Int, _ w: Window, _ f: CGRect, _ u: Double, _ v: Double, _ why: String) {
+        guard AX.allowed else { return }
+        if frames[w.id] == nil { return fetch(session, w, u, v, why) }
+        let p = CGPoint(x: min(max(f.minX + f.width * u, f.minX + 4), f.maxX - 5), y: min(max(f.maxY - f.height * v, f.minY + 4), f.maxY - 5))
+        guard let e = CGEvent(mouseEventSource: Self.source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
         e.setIntegerValueField(.eventSourceUserData, value: Self.mark)
         e.post(tap: .cghidEventTap)
         inside = session; locked = now() + 0.12; last = p; push = 0
@@ -196,6 +200,30 @@ final class Pointer {
         }
     }
     private let clicks = Clicks()
+
+    /// The window is on a desktop that isn't shown. macOS only goes there with the focus, as for a click, and takes a
+    /// moment to; the pointer follows once the window is there.
+    private func fetch(_ session: Int, _ w: Window, _ u: Double, _ v: Double, _ why: String) {
+        locked = now() + 2; push = 0
+        log("pointer: connection \(session)'s window is on another desktop")
+        Input.queue.async {
+            AX.raise(w.id, pid: w.pid)
+            var there: CGRect?
+            for _ in 0..<75 {
+                usleep(20_000)
+                // (it slides in: it's there once it stays where it is)
+                guard let i = WindowInfo.one(w.id), i.onScreen else { there = nil; continue }
+                if i.frame == there { break }
+                there = i.frame
+            }
+            DispatchQueue.main.async {
+                self.locked = 0
+                guard let there, self.windows[session] != nil else { return log("pointer: that desktop didn't come") }
+                self.away[w.id] = nil; self.frames[w.id] = there
+                self.go(session, w, there, u, v, why)
+            }
+        }
+    }
 
     // MARK: the shortcuts
 
