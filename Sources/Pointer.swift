@@ -1,6 +1,6 @@
 // The Mac's own pointer, moved with its mouse or trackpad, among the panels in the headset. Two things, each with a
 // switch: past a window's edge it goes on in the panel that's next to it in the headset, wherever that window is on the
-// Mac; and when the mouse starts to move it goes to the panel that's looked at. Where the panels are, and where the eyes
+// Mac; and when the mouse starts to move it goes to the panel that's looked at, if that's another than it's in. Where the panels are, and where the eyes
 // look, comes from the headset (headset/vr.h), and what follows from that is in Panels.swift. Main queue only.
 import AppKit
 import Carbon.HIToolbox
@@ -77,13 +77,14 @@ final class Pointer {
             if let m = NSEvent.addLocalMonitorForEvents(matching: kinds, handler: { [weak self] in self?.event($0); return $0 }) { monitors.append(m) }
         } else if !wanted, !monitors.isEmpty {
             monitors.forEach(NSEvent.removeMonitor)
-            monitors = []; inside = nil
+            monitors = []; inside = nil; clicks.watch(nil)
         }
     }
 
     private func event(_ e: NSEvent) {
         guard let c = e.cgEvent, c.getIntegerValueField(.eventSourceUserData) != Self.mark else { return }
         let p = c.location, delta = CGVector(dx: e.deltaX, dy: e.deltaY)
+        if let w = clicks.window, inside.flatMap({ windows[$0]?.id }) != w.id { clicks.watch(nil) }
         guard delta.dx != 0 || delta.dy != 0 else { return }
         let t = now(), rested = t - moved
         moved = t
@@ -95,11 +96,12 @@ final class Pointer {
             frames = [:]
             for w in windows.values where w.panel != nil { if let i = WindowInfo.one(w.id), i.onScreen { frames[w.id] = i.frame } }
         }
-        if follows, rested > 0.3, let on = gaze.rests(t), on.id != inside || !contains(on.id, p), let w = windows[on.id], let f = frames[w.id], !busy() {
+        // Only over to another panel, and only when the mouse is taken up again: looking about moves nothing.
+        if follows, rested > 0.3, let on = gaze.rests(t), on.id != here(last == .zero ? p : last), let w = windows[on.id], let f = frames[w.id], !busy() {
             // Not to the very edge, where the next move would lead out again.
             return go(on.id, w, CGPoint(x: f.minX + f.width * min(max(on.u, 0.04), 0.96), y: f.maxY - f.height * min(max(on.v, 0.04), 0.96)), "looked at")
         }
-        guard across else { inside = nil; return }
+        guard across else { if let now = inside, !contains(now, p) { inside = nil }; return }
         if let now = inside, contains(now, p) {
             // At the edge of the display it can't get out, however far the mouse moves.
             guard let edge = pinned(now, p, delta) else { push = 0; return }
@@ -116,9 +118,18 @@ final class Pointer {
         // Not in a panel's window so far: is it in one now? (Seldom enough: the list of all windows takes a moment.)
         if t - looked > 0.1 {
             looked = t
-            if let top = WindowInfo.all(onScreen: true).first(where: { $0.layer == 0 && $0.alpha > 0 && !$0.isBadge && $0.frame.contains(p) }) { inside = windows.first { $0.value.id == top.id && $0.value.panel != nil }?.key }
+            inside = under(p)
         }
     }
+
+    /// The panel whose window is on top at a point of the desktop.
+    private func under(_ p: CGPoint) -> Int? {
+        guard let top = WindowInfo.all(onScreen: true).first(where: { $0.layer == 0 && $0.alpha > 0 && !$0.isBadge && $0.frame.contains(p) }) else { return nil }
+        return windows.first { $0.value.id == top.id && $0.value.panel != nil }?.key
+    }
+
+    /// The panel the pointer is in: the one it was brought to or came into, even if something on the Mac covers it.
+    private func here(_ p: CGPoint) -> Int? { if let now = inside, contains(now, p) { return now }; return under(p) }
 
     private func contains(_ session: Int, _ p: CGPoint) -> Bool { windows[session].flatMap { frames[$0.id] }.map { $0.contains(p) } ?? false }
 
@@ -175,9 +186,14 @@ final class Pointer {
         // pointer has stayed: on its way across it leaves the windows as they are.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.inside == session else { return }
-            Input.queue.async { AX.lift(w.id, pid: w.pid) }
+            Input.queue.async {
+                AX.lift(w.id, pid: w.pid)
+                usleep(50_000)
+                DispatchQueue.main.async { if self.inside == session { self.clicks.watch(self.under(p) == session ? nil : w) } }
+            }
         }
     }
+    private let clicks = Clicks()
 
     // MARK: the shortcuts
 
@@ -198,5 +214,61 @@ final class Pointer {
             if status != noErr { log("pointer: another app has the shortcut \(n == 1 ? "Control-Option-Command-P" : "Control-Option-Command-G")") }
             keys.append(ref)
         }
+    }
+}
+
+/// macOS doesn't put a window over those of the app that has the focus without giving it the focus. So the pointer can
+/// be in a panel whose window is still covered there, and a click would go to what covers it. While that is so, a press
+/// waits here until its window has come up, focus and all, and then goes on. Main thread only.
+private final class Clicks {
+    private(set) var window: Pointer.Window?
+    private var tap: CFMachPort?, loop: CFRunLoopSource?
+    private var held: [CGEvent] = [], raising = false
+
+    func watch(_ w: Pointer.Window?) {
+        window = w
+        if w != nil, tap == nil {
+            let kinds: [CGEventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .rightMouseDragged]
+            tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: kinds.reduce(0) { $0 | 1 << $1.rawValue }, callback: { _, type, event, me in
+                Unmanaged<Clicks>.fromOpaque(me!).takeUnretainedValue().came(type, event) ? Unmanaged.passUnretained(event) : nil
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+            guard let tap else { return }
+            loop = CFMachPortCreateRunLoopSource(nil, tap, 0)
+            CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
+        } else if w == nil, !raising { stop() }
+    }
+
+    private func stop() {
+        if let loop { CFRunLoopRemoveSource(CFRunLoopGetMain(), loop, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
+        tap = nil; loop = nil; window = nil
+    }
+
+    /// Whether the event may go on.
+    private func came(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        guard type != .tapDisabledByTimeout, type != .tapDisabledByUserInput else { DispatchQueue.main.async { self.stop() }; return true }
+        guard event.getIntegerValueField(.eventSourceUserData) != Pointer.mark else { return true }
+        if !raising {
+            guard type == .leftMouseDown || type == .rightMouseDown, let w = window else { return true }
+            raising = true
+            let p = event.location
+            Input.queue.async {
+                AX.raise(w.id, pid: w.pid)
+                for _ in 0..<30 {
+                    if WindowInfo.all(onScreen: true).first(where: { $0.layer == 0 && $0.alpha > 0 && !$0.isBadge && $0.frame.contains(p) })?.id == w.id { break }
+                    usleep(10_000)
+                }
+                DispatchQueue.main.async { self.release() }
+            }
+        }
+        if let copy = event.copy() { held.append(copy) }
+        return false
+    }
+
+    private func release() {
+        let events = held
+        held = []; raising = false
+        stop()
+        for e in events { e.setIntegerValueField(.eventSourceUserData, value: Pointer.mark); e.post(tap: .cgSessionEventTap) }
     }
 }
