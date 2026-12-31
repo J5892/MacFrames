@@ -97,6 +97,7 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 ## Planned
 
 - **The Mac's menu bar**, perhaps as a panel of its own that grows when a menu opens from it.
+- **Bluetooth keyboards** connected to the headset, for typing in the panels.
 - **Sound** (low priority).
 
 ## Update or remove
