@@ -64,7 +64,13 @@ Open Konsole, SteamOS's terminal, and run:
 curl -fsSL https://github.com/J5892/MacFrames/releases/latest/download/headset.sh | sh
 ```
 
-Or download **MacFrames.flatpak** from the [latest release](https://github.com/J5892/MacFrames/releases/latest) in a browser there, and open it. Neither way needs a password. The first install can also bring the Flatpak runtime the app uses, about 770 MB on disk.
+Or download **MacFrames.flatpak** from the [latest release](https://github.com/J5892/MacFrames/releases/latest) in a browser there, and install it with:
+
+```bash
+flatpak install --user ~/Downloads/MacFrames.flatpak
+```
+
+Neither way needs a password. (Opening the file instead makes SteamOS's store install it for every user, which asks for one, and then the **Update** button may not work.) The first install can also bring the Flatpak runtime the app uses, about 770 MB on disk.
 
 ### 3. Pair them
 

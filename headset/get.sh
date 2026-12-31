@@ -24,6 +24,10 @@ main() {
     # (its signature isn't looked at here: Flatpak 1.16.3 crashes on --gpg-file. The sum above is what counts.)
     flatpak install --user --noninteractive --reinstall "$file"
     flatpak info --user "$id" >/dev/null
+    if flatpak info --system "$id" >/dev/null 2>&1; then
+        echo
+        echo "There's a second copy, for every user of this headset. To take that off (it asks for the password): flatpak uninstall --system $id"
+    fi
     echo
     echo "MacFrames is installed. Open it from SteamVR's \"Launch a program\" menu."
     echo "On the Mac, click Pair in MacFrames' window and type the code the headset shows."

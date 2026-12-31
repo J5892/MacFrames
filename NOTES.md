@@ -7,7 +7,7 @@ Updating is now a click. Install this version the old way, on both sides, and it
 
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 
-**In the headset:** open `MacFrames.flatpak`, or run this in Konsole:
+**In the headset:** run this in Konsole:
 
 ```bash
 curl -fsSL https://github.com/J5892/MacFrames/releases/latest/download/headset.sh | sh
