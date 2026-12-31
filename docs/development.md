@@ -13,7 +13,7 @@ The headset app is built on a headset, over SSH from the Mac, with what SteamOS 
 
 `art/draw.sh` draws the icons again.
 
-`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`, and `./release.sh` publishes it with the notes in `NOTES.md`.
+`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`, and `./release.sh` publishes it with the notes in `NOTES.md`. That needs GitHub's `gh`, signed in.
 
 ## Tests
 
