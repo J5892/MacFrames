@@ -26,6 +26,13 @@ enum Wire {
         packet("J", (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8))
     }
 
+    /// `scale`, or less, so that a window of that size fits the screen the headset draws it on. What sticks out of
+    /// that one the laser can't reach. (Taken from the window's full pixels, so on a Retina display it's as sharp.)
+    static func fitting(_ size: CGSize, scale: Double, screen: CGSize?) -> Double {
+        guard let screen, size.width > 0, size.height > 0 else { return scale }
+        return min(scale, screen.width / size.width, screen.height / size.height)
+    }
+
     /// The stream's size for a window: its size in points times `scale`, even (4:2:0) and within
     /// what ft-stream shows (64 to 8192).
     static func streamSize(_ size: CGSize, scale: Double) -> (width: Int, height: Int) {

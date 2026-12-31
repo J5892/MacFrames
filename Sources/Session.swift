@@ -28,7 +28,8 @@ final class Session {
     private var uuid = ""
     private var fps = 60, maxBitrate = 20_000_000
     private var size = (width: 0, height: 0)
-    private var strip: Strip?, stripReadAt = 0.0   // the app's menus on top of the window
+    private var strip: Strip?, stripReadAt = 0.0, stripWaits = false   // the app's menus on top of the window
+    private var screen: CGSize?              // what the headset draws the window on, if it's this project's own app
     private var source: Source?, encoder: Encoder?
     private var sequence = 0                 // counts captures: what comes from an old one is dropped
     private var input: Input?
@@ -110,7 +111,7 @@ final class Session {
         activity = nil
         link.close(why)
         if kind == .pair { pairing.leave(self); proved?(false); proved = nil }
-        if pointer { let id = number; DispatchQueue.main.async { Pointer.shared.remove(id) } }
+        if pointer { let id = number; DispatchQueue.main.async { Pointer.shared.strip(id, nil, on: nil); Pointer.shared.remove(id) } }
         onEnd(self)
     }
 
@@ -199,7 +200,7 @@ final class Session {
         default:
             guard let window else { return }  // (the test picture takes no input)
             lastInput = now()
-            let input = self.input ?? Input(window, video: size, strip: strip)
+            let input = self.input ?? Input(window, video: size, strip: strip, screen: screen)
             self.input = input
             Input.queue.async { [weak self] in
                 do { try input.handle(text) } catch { self?.queue.async { self?.fail("\(error)") } }
@@ -363,6 +364,7 @@ final class Session {
         }
         kind = .stream
         pointer = request["pointer"] as? Int == 1
+        if pointer, let w = request["width"] as? Int, let h = request["height"] as? Int, (640...8192).contains(w), (480...8192).contains(h) { screen = CGSize(width: w, height: h) }
         setStrip()
         log("connection \(number): streaming a window of \(window?.app ?? "the test picture") at up to \(fps) fps, \(bitrate) kbit/s")
         startCapture()
@@ -381,16 +383,31 @@ final class Session {
 
     /// The menus are on top of the window, or not, as was chosen in the grid. Only for this project's own headset app.
     private func setStrip() {
-        guard pointer, let window, Strip.isOn(window.app), AX.allowed else { strip = nil; return }
+        guard pointer, let window, Strip.isOn(window.app), AX.allowed else {
+            if strip != nil { strip = nil; let id = number; DispatchQueue.main.async { Pointer.shared.strip(id, nil, on: nil) } }
+            return
+        }
         guard strip == nil else { return }
-        let s = Strip(window.pid) { [weak self] in self?.queue.async { self?.drawStrip() } }
+        let s = Strip(window.pid) { [weak self] in self?.queue.async { self?.drawStripSoon() } }
         strip = s; stripReadAt = now()
+        let id = number
+        DispatchQueue.main.async { Pointer.shared.strip(id, s, on: window) }
         Self.reading.async { s.read() }
+    }
+
+    /// Pixels for each point, for a picture of that size in points.
+    private func scale(_ points: CGSize) -> Double { Wire.fitting(points, scale: options.scale, screen: screen) }
+
+    /// Soon: the pointer can change it a hundred times a second.
+    private func drawStripSoon() {
+        guard !stripWaits else { return }
+        stripWaits = true
+        queue.asyncAfter(deadline: .now() + 0.012) { [weak self] in self?.stripWaits = false; self?.drawStrip() }
     }
 
     private func drawStrip() {
         guard let strip, let source, let window else { return }
-        let scale = Double(size.width) / Wire.shown(outer(window.frame.size), scale: options.scale).width
+        let points = outer(window.frame.size), scale = Double(size.width) / Wire.shown(points, scale: scale(points)).width
         source.lid(strip.picture(scale: scale, pixels: (size.width, Int((Strip.height * scale).rounded()))))
     }
 
@@ -414,7 +431,7 @@ final class Session {
     private func startCapture() {
         stopCapture()
         let points = window.map { outer($0.frame.size) } ?? PatternSource.size
-        size = Wire.streamSize(points, scale: window == nil ? 1 : options.scale)
+        size = Wire.streamSize(points, scale: window == nil ? 1 : scale(points))
         settling = nil
         // The display must stay on: macOS draws nothing on one that sleeps.
         if activity == nil {
@@ -436,7 +453,7 @@ final class Session {
         } ?? PatternSource(queue: queue, noise: options.noise, onImage: onImage)
         self.source = source
         if let strip, let window { strip.fit(window.frame.width); drawStrip() }
-        let (width, height, fps) = (size.width, size.height, fps), shown = Wire.shown(points, scale: options.scale)
+        let (width, height, fps) = (size.width, size.height, fps), shown = Wire.shown(points, scale: scale(points))
         Task { [weak self] in
             do { try await source.start(width: width, height: height, fps: fps, shown: shown) } catch {
                 self?.queue.async { if self?.sequence == mine { self?.fail((error as? WireError)?.description ?? error.localizedDescription) } }
@@ -581,7 +598,7 @@ final class Session {
         guard let old = window else { return }
         guard let window = WindowInfo.one(old.id), window.pid == old.pid else { return fail("The selected window has closed") }
         guard source != nil else { self.window = window; return }
-        if Wire.streamSize(outer(window.frame.size), scale: options.scale) != size {
+        if Wire.streamSize(outer(window.frame.size), scale: scale(outer(window.frame.size))) != size {
             if settling?.size != window.frame.size { settling = (window.frame.size, t) }
             if t - settling!.since >= 0.2 {
                 self.window = window

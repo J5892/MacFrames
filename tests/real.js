@@ -1,6 +1,6 @@
-// node tests/real.js picture|bubble|menus|input [APP]: the same from the headset's side with a real window, one of
+// node tests/real.js picture|bubble|menus|cursor|input [APP]: the same from the headset's side with a real window, one of
 // tests/target.swift. It uses the tests' build, which has the installed app's permissions if both are signed with one certificate; "input" takes the
-// pointer and the keyboard for half a minute.
+// pointer and the keyboard for half a minute, "cursor" the pointer for a quarter of one.
 const { connect, pinOf } = require('./client'), { execFileSync, spawn, execSync } = require('child_process')
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert')
 const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftmw-')), port = 24511
@@ -47,6 +47,7 @@ const main = async () => {
   if (phase === 'picture') await pictures()
   else if (phase === 'bubble') await bubble()
   else if (phase === 'menus') await menus()
+  else if (phase === 'cursor') await cursor()
   else await inputs()
 
   async function pictures() {
@@ -75,6 +76,30 @@ const main = async () => {
       const r = picture(await c.collect(2000), 'panel'); tell('panel 0'); await c.collect(1000); return r
     })
     await check('closing it says so', async () => { tell('quit'); const v = await c.collect(1500); assert.match(v.filter(p => p.type === 'J').map(p => json(p).error).join(), /closed/) })
+  }
+  async function cursor() {   // the Mac's own pointer, up into the strip, and a menu from there; then the same with the laser
+    const m = spawn(`${root}/build/mouse`), b = await open(), g = await open(), said = []; let rest = ''
+    m.stdout.on('data', d => { rest += d; const l = rest.split('\n'); rest = l.pop(); said.push(...l.map(JSON.parse)) })
+    const mouse = async line => { const n = said.length; m.stdin.write(line + '\n'); for (let i = 0; i < 400 && said.length <= n; i++) await sleep(10); return said.at(-1) }
+    const home = await mouse('by 0 0'), chosen = async () => (await ask('text', 'text')).selected
+    g.send('J', { version: 1, op: 'grid', width: 400, height: 250, pointer: 1 }); await g.collect(1500); g.send('C', `menus ${id} 1`)
+    b.send('J', { version: 1, window: id, width: 1920, height: 1080, fps: 60, bitrate: 30000, pointer: 1 }); await b.collect(1800)
+    tell('front'); await sleep(500); place = await ask('where', 'place'); let bar, menu
+    await check('past the top of the window it goes to the real menu bar', async () => {
+      await mouse(`to ${place.x + 100} ${place.top + 40}`); await sleep(500); bar = await mouse('by 0 -60'); await sleep(200); bar = await mouse('by 1 0'); assert(Math.abs(bar.x - place.x - 100) > 20 || bar.y < place.top - 60, 'it is at ' + [bar.x, bar.y]); return `${bar.x},${bar.y}`
+    })
+    await check('a click there opens the menu, and it shows on the window', async () => {
+      b.packets.length = 0; const r = await mouse('click'); await sleep(500); menu = (await mouse('by 0 0')).menus[0]; assert(menu, 'no menu is open: ' + JSON.stringify(r)); const v = await b.collect(900); fs.writeFileSync(`${dir}/cursor.hevc`, Buffer.concat(v.filter(p => p.type === 'V').map(p => p.data))); return `at ${menu}`
+    })
+    await check('it goes down into the menu and picks from it', async () => { await mouse(`to ${menu[0] + 60} ${menu[1] + menu[3] - 14}`); await sleep(200); tell('clear'); await mouse('click'); await sleep(500); assert.equal((await mouse('by 0 0')).menus.length, 0, 'the menu is still open') })
+    await check('and after that it is back in the window', async () => { const p = await mouse('by 0 6'); assert(p.x >= place.x && p.x < place.x + place.w && p.y >= place.top && p.y < place.top + place.h, 'it is at ' + [p.x, p.y]) })
+    const send = s => b.send('C', s)
+    await check('the laser opens a menu, and the mouse can go into it from the window', async () => {
+      await mouse(`to ${place.x + 300} ${place.top + 300}`); await sleep(1300); send('move 90 14'); await sleep(150); send('button 272 1'); await sleep(60); send('button 272 0'); await sleep(900); menu = (await mouse('by 0 0')).menus[0]; assert(menu, 'no menu')
+      send('move 95 52'); await sleep(200); const p = await mouse('by 1 0'); assert(p.x > menu[0] && p.x < menu[0] + menu[2] && p.y > menu[1] && p.y < menu[1] + menu[3], `at ${[p.x, p.y]}, the menu ${menu}`)
+      send('move 500 500'); send('button 272 1'); send('button 272 0'); await sleep(500); assert.equal((await mouse('by 0 0')).menus.length, 0, 'a click beside it leaves it open')
+    })
+    await mouse(`to ${home.x} ${home.y}`); m.kill(); b.close(); g.close()
   }
   async function menus() {   // the strip with the app's menus, for this project's own headset app
     const b = await open(), v = [], g = await open(); let m

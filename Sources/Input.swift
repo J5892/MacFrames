@@ -8,7 +8,7 @@ final class Input {
     private static let source = CGEventSource(stateID: .hidSystemState)
     private static var lastDown = (time: 0.0, point: CGPoint.zero, button: 0, count: 0)
 
-    private let window: WindowInfo, strip: Strip?
+    private let window: WindowInfo, strip: Strip?, screen: CGSize?
     private var video: (width: Int, height: Int), whole: (width: Int, height: Int), above = 0   // the window's part of the picture, all of it, and the strip on top
     private var onStrip: Set<Int> = [], stripAt = CGPoint.zero   // buttons that went down there
     private var buttons = Set<Int>(), keys = Set<Int>()
@@ -18,7 +18,7 @@ final class Input {
     private var focusedUntil = 0.0
     private var repeatTimer: DispatchSourceTimer?
 
-    init(_ window: WindowInfo, video: (width: Int, height: Int), strip: Strip?) { self.window = window; self.strip = strip; self.video = video; whole = video; resized(video) }
+    init(_ window: WindowInfo, video: (width: Int, height: Int), strip: Strip?, screen: CGSize?) { self.window = window; self.strip = strip; self.screen = screen; self.video = video; whole = video; resized(video) }
 
     func resized(_ size: (width: Int, height: Int)) {
         whole = size
@@ -26,7 +26,11 @@ final class Input {
         video = (size.width, max(2, size.height - above))
     }
     /// Pixels of the picture for each point of the window.
-    private var scale: Double { Double(whole.width) / max(1, Wire.shown(WindowInfo.one(window.id)?.frame.size ?? window.frame.size, scale: options.scale).width) }
+    private var scale: Double {
+        let size = outer(WindowInfo.one(window.id)?.frame.size ?? window.frame.size)
+        return Double(whole.width) / max(1, Wire.shown(size, scale: Wire.fitting(size, scale: options.scale, screen: screen)).width)
+    }
+    private func outer(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: size.height + (strip == nil ? 0 : Strip.height)) }
 
     /// One command. Throws for one that isn't in the protocol, which ends the connection.
     func handle(_ message: String) throws {
@@ -123,7 +127,7 @@ final class Input {
     /// send it running from the pointer.
     private func point() -> CGPoint? {
         guard let at, let frame = press?.frame ?? WindowInfo.one(window.id)?.frame else { return nil }
-        return Wire.desktopPoint(x: at.x, y: at.y, video: press?.video ?? video, frame: frame, scale: options.scale)
+        return Wire.desktopPoint(x: at.x, y: at.y, video: press?.video ?? video, frame: frame, scale: Wire.fitting(outer(frame.size), scale: options.scale, screen: screen))
     }
 
     /// Whether what's under the point is this window, or a menu or pop-up of its app. Other apps' windows

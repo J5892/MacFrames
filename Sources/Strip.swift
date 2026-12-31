@@ -37,7 +37,8 @@ final class Strip {
     // With the lock:
     private var items: [Item] = [], icons: [Shown] = [], width = 0.0
     private var pointed: Part?, pressed: Part?, pressedAt = 0.0, seen = false
-    private var menus: [Placed] = [], shift = 0.0
+    private var menus: [Placed] = [], were: [Placed] = []   // open now, and those that were last
+    private var cursor: CGPoint?                         // where the Mac's own pointer is in the strip, from its top left
 
     /// onChange: it looks different now. From any queue.
     init(_ pid: pid_t, onChange: @escaping () -> Void) { self.pid = pid; self.onChange = onChange }
@@ -123,6 +124,10 @@ final class Strip {
             one.icon.draw(in: CGRect(x: one.x, y: (Self.height - one.icon.frame.height) / 2, width: one.icon.frame.width, height: one.icon.frame.height), c)
             c.restoreGState()
         }
+        if let cursor = lock.withLock({ cursor }) {
+            let arrow = NSCursor.arrow
+            arrow.image.draw(at: NSPoint(x: cursor.x - arrow.hotSpot.x, y: Self.height - cursor.y + arrow.hotSpot.y - arrow.image.size.height), from: .zero, operation: .sourceOver, fraction: 1)
+        }
         return c.makeImage().map { CIImage(cgImage: $0, options: [.colorSpace: NSNull()]) }
     }
 
@@ -169,6 +174,63 @@ final class Strip {
         lock.withLock { pressed = part; pressedAt = now(); seen = false; if part == nil { menus = [] } }
         onChange()
     }
+    // MARK: the Mac's own pointer (see Pointer)
+
+    /// Where the bar and the strip belong together: from, to, there and here, from the left on.
+    private var map: [(part: Part, here: ClosedRange<Double>, there: ClosedRange<Double>)] {
+        items.enumerated().filter { $0.element.width > 0 && $0.element.real.width > 0 }.map { (.menu($0.offset), $0.element.x...($0.element.x + $0.element.width), $0.element.real.minX...$0.element.real.maxX) }
+            + icons.filter { $0.x >= 0 }.map { (.icon($0.icon.id), $0.x...($0.x + $0.icon.frame.width), $0.icon.frame.minX...$0.icon.frame.maxX) }
+    }
+    private static func across(_ x: Double, _ a: [ClosedRange<Double>], _ b: [ClosedRange<Double>]) -> Double? {
+        guard let first = a.first, let last = a.last else { return nil }
+        if x <= first.lowerBound { return b[0].lowerBound + 1 }
+        if x >= last.upperBound { return b[b.count - 1].upperBound - 1 }
+        for i in a.indices {
+            if a[i].contains(x) { return b[i].lowerBound + (x - a[i].lowerBound) / max(1, a[i].upperBound - a[i].lowerBound) * (b[i].upperBound - b[i].lowerBound) }
+            if i + 1 < a.count, x < a[i + 1].lowerBound {   // (between them, as after the last menu)
+                return b[i].upperBound + (x - a[i].upperBound) / max(1, a[i + 1].lowerBound - a[i].upperBound) * (b[i + 1].lowerBound - b[i].upperBound)
+            }
+        }
+        return nil
+    }
+
+    /// The place on the real bar for one in the strip, from its left.
+    func there(_ x: Double) -> CGPoint? {
+        lock.withLock {
+            let m = map
+            guard let to = Self.across(x, m.map(\.here), m.map(\.there)), let bar = Self.bar(near: CGPoint(x: to, y: items.first?.real.midY ?? 0)) else { return nil }
+            return CGPoint(x: to, y: bar.maxY - 6)
+        }
+    }
+    func here(_ x: Double) -> Double? { lock.withLock { let m = map; return Self.across(x, m.map(\.there), m.map(\.here)) } }
+    func part(there x: Double) -> Part? { lock.withLock { map.first { $0.there.contains(x) }?.part } }
+
+    /// The real bar on the display with that point.
+    static func bar(near p: CGPoint) -> CGRect? {
+        let layer = Int(CGWindowLevelForKey(.mainMenuWindow))
+        return WindowInfo.all(onScreen: true).filter { $0.layer == layer && $0.frame.width > 400 && $0.frame.minX <= p.x && p.x < $0.frame.maxX }.min { abs($0.frame.midY - p.y) < abs($1.frame.midY - p.y) }?.frame
+    }
+
+    /// The pointer is there on the real bar, or not on it any more: it's drawn here.
+    func pointer(at p: CGPoint?, on bar: CGRect) {
+        let part = p.flatMap { self.part(there: $0.x) }, x = p.flatMap { here($0.x) }
+        lock.withLock { cursor = p.flatMap { q in x.map { CGPoint(x: $0, y: (q.y - bar.minY) / max(1, bar.height) * Self.height) } }; pointed = part }
+        onChange()
+    }
+
+    /// In a menu that's open here, that place in the real one.
+    func inside(_ p: CGPoint) -> CGPoint? { if p.y >= 0, case .open(let real) = hit(p) { return real }; return nil }
+    /// Whether that's in one of the real menus that are open.
+    func has(_ p: CGPoint) -> Bool { lock.withLock { menus.contains { $0.window.frame.contains(p) } } }
+    /// Out of a real menu that was open: the same place here, from the window's top left.
+    func back(_ p: CGPoint) -> CGPoint? {
+        lock.withLock {
+            guard let m = (menus + were).last(where: { $0.window.frame.insetBy(dx: -6, dy: -6).contains(p) }) else { return nil }
+            let k = m.place.width / m.window.frame.width
+            return CGPoint(x: m.place.minX + (p.x - m.window.frame.minX) * k, y: m.place.minY + (p.y - m.window.frame.minY) * k)
+        }
+    }
+
     func isOpen(_ part: Part) -> Bool { lock.withLock { pressed == part } }
 
     // MARK: the open menus
@@ -201,6 +263,7 @@ final class Strip {
                 let left: CGFloat = min(CGFloat(x) + (w.frame.minX - real.minX) * k, window.width - size.width - 2)
                 return Placed(window: w, place: CGRect(x: max(0, left), y: max(0, w.frame.minY - top) * k, width: size.width, height: size.height))
             }
+            were = menus
             return (false, menus)
         }
         if changed { onChange() }

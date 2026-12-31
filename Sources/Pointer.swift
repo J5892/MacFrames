@@ -69,12 +69,115 @@ final class Pointer {
 
     private var panels: [Int: Panel] { windows.compactMapValues(\.panel) }
 
+    // MARK: the strip on top of a window
+
+    private var strips: [Int: (strip: Strip, id: CGWindowID, pid: pid_t)] = [:]
+    /// The pointer is on the Mac's real menu bar, or in a menu of it, for the strip of that panel.
+    private var onBar: (session: Int, x: Double, since: Double, raised: Bool)?
+    private var stripFrames: [Int: CGRect] = [:], stripFramesAt = 0.0
+
+    func strip(_ session: Int, _ strip: Strip?, on window: WindowInfo?) {
+        if let strip, let window { strips[session] = (strip, window.id, window.pid) } else {
+            guard strips.removeValue(forKey: session) != nil else { return }
+            if onBar?.session == session { onBar = nil }
+        }
+        watch()
+    }
+
+    private func jump(to p: CGPoint) {
+        guard let e = CGEvent(mouseEventSource: Self.source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
+        e.setIntegerValueField(.eventSourceUserData, value: Self.mark)
+        e.post(tap: .cghidEventTap)
+        last = p; push = 0
+    }
+
+    /// The strip isn't anywhere on the Mac's displays. So past the top of its window the pointer goes to the same place on
+    /// the real menu bar, where everything works, and is drawn in the strip; and from there back into the window.
+    /// Whether that's all there is to do about this move.
+    private func stripMoved(_ p: CGPoint, _ d: CGVector, _ t: Double) -> Bool {
+        guard !strips.isEmpty, AX.allowed else { return false }
+        if t - stripFramesAt > 0.1 {
+            stripFramesAt = t
+            stripFrames = strips.compactMapValues { s in WindowInfo.one(s.id).flatMap { $0.onScreen ? $0.frame : nil } }
+        }
+        if let on = onBar, let (strip, _, _) = strips[on.session], let f = stripFrames[on.session] {
+            guard let bar = Strip.bar(near: p) else { onBar = nil; return false }
+            if bar.insetBy(dx: 0, dy: -1).contains(p) {
+                strip.pointer(at: p, on: bar)
+                onBar?.x = strip.here(p.x) ?? on.x
+                if strip.isOpen { if let part = strip.part(there: p.x), !strip.isOpen(part) { strip.opened(part) } }
+                else if !on.raised, t - on.since > 0.15 { front(on.session) }
+                // Up and out again, to the panel above.
+                if across, !strip.isOpen, d.dy < 0, abs(d.dy) > abs(d.dx), p.y <= bar.minY + 1 {
+                    push += abs(d.dy)
+                    if push > 40 { onBar = nil; strip.pointer(at: nil, on: bar); inside = on.session; leave(on.session, at: CGPoint(x: f.minX + on.x, y: f.minY), through: .top) }
+                } else { push = 0 }
+                return true
+            }
+            strip.pointer(at: nil, on: bar)
+            if strip.isOpen { return true }              // (in its menu, or on the way there)
+            onBar = nil; inside = on.session
+            let below: CGFloat = min(20, max(0, p.y - bar.maxY))
+            let to = strip.back(p) ?? CGPoint(x: CGFloat(on.x), y: below + 4)
+            jump(to: CGPoint(x: f.minX + min(max(to.x, 3), f.width - 4), y: f.minY + min(max(to.y, 3), f.height - 4)))
+            return true
+        }
+        onBar = nil
+        for (session, s) in strips {
+            guard let f = stripFrames[session] else { continue }
+            if s.strip.isOpen {
+                // A menu the laser opened, or that the pointer isn't in yet.
+                if s.strip.has(p) { onBar = (session, 0, t, true); return true }
+                if f.contains(p), let real = s.strip.inside(CGPoint(x: p.x - f.minX, y: p.y - f.minY)) { onBar = (session, 0, t, true); jump(to: real); return true }
+            }
+            guard d.dy < 0, f.insetBy(dx: -1, dy: -1).contains(last), p.y < f.minY || pinnedAtTop(p, f), inside == session || top(last) == s.id else { continue }
+            guard let to = s.strip.there(p.x - f.minX) else { continue }
+            onBar = (session, p.x - f.minX, t, NSWorkspace.shared.frontmostApplication?.processIdentifier == s.pid)
+            inside = session
+            jump(to: to)
+            if let bar = Strip.bar(near: to) { s.strip.pointer(at: to, on: bar) }
+            return true
+        }
+        return false
+    }
+
+    private func top(_ p: CGPoint) -> CGWindowID? { WindowInfo.all(onScreen: true).first { $0.layer == 0 && $0.alpha > 0 && !$0.isBadge && $0.frame.contains(p) }?.id }
+    private func pinnedAtTop(_ p: CGPoint, _ f: CGRect) -> Bool {
+        var n: UInt32 = 0
+        return p.y - f.minY < 2 && CGGetDisplaysWithPoint(CGPoint(x: p.x, y: p.y - 2), 0, nil, &n) == .success && n == 0
+    }
+
+    /// The bar has the menus of the app that's in front. Only once the pointer has stayed: on its way to a panel
+    /// above, it leaves the apps as they are.
+    private func front(_ session: Int) {
+        guard let s = strips[session] else { return }
+        onBar?.raised = true
+        Input.queue.async {
+            AX.raise(s.id, pid: s.pid)
+            for _ in 0..<40 where NSWorkspace.shared.frontmostApplication?.processIdentifier != s.pid { usleep(15_000) }
+            usleep(60_000)
+            s.strip.read()
+            DispatchQueue.main.async {
+                // (they're in other places than the app's before)
+                guard let on = self.onBar, on.session == session, !s.strip.isOpen, let to = s.strip.there(on.x) else { return }
+                self.jump(to: to)
+                if let bar = Strip.bar(near: to) { s.strip.pointer(at: to, on: bar) }
+            }
+        }
+    }
+
+    /// A press on the real bar opens a menu there: it's to be shown here.
+    private func stripPressed(_ p: CGPoint) {
+        guard let on = onBar, let s = strips[on.session], let bar = Strip.bar(near: p), bar.contains(p) else { return }
+        if let part = s.strip.part(there: p.x) { s.strip.opened(s.strip.isOpen(part) ? nil : part) }
+    }
+
     // MARK: the mouse
 
     private func watch() {
-        let wanted = (across || follows) && !windows.isEmpty
+        let wanted = (across || follows) && !windows.isEmpty || !strips.isEmpty
         if wanted, monitors.isEmpty {
-            let kinds: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+            let kinds: NSEvent.EventTypeMask = [.leftMouseDown, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
             // (one for events of other apps, one for this app's own windows)
             if let m = NSEvent.addGlobalMonitorForEvents(matching: kinds, handler: { [weak self] in self?.event($0) }) { monitors.append(m) }
             if let m = NSEvent.addLocalMonitorForEvents(matching: kinds, handler: { [weak self] in self?.event($0); return $0 }) { monitors.append(m) }
@@ -87,6 +190,7 @@ final class Pointer {
     private func event(_ e: NSEvent) {
         guard let c = e.cgEvent, c.getIntegerValueField(.eventSourceUserData) != Self.mark else { return }
         let p = c.location, delta = CGVector(dx: e.deltaX, dy: e.deltaY)
+        if e.type == .leftMouseDown { return stripPressed(p) }
         if let w = clicks.window, inside.flatMap({ windows[$0]?.id }) != w.id { clicks.watch(nil) }
         guard delta.dx != 0 || delta.dy != 0 else { return }
         let t = now(), rested = t - moved
@@ -104,6 +208,7 @@ final class Pointer {
             // Not to the very edge, where the next move would lead out again.
             return go(on.id, w, f, min(max(on.u, 0.04), 0.96), min(max(on.v, 0.04), 0.96), "looked at")
         }
+        if stripMoved(p, delta, t) { return }
         guard across else { if let now = inside, !contains(now, p) { inside = nil }; return }
         if let now = inside, contains(now, p) {
             // At the edge of the display it can't get out, however far the mouse moves.
@@ -132,7 +237,7 @@ final class Pointer {
     }
 
     /// The panel the pointer is in: the one it was brought to or came into, even if something on the Mac covers it.
-    private func here(_ p: CGPoint) -> Int? { if let now = inside, contains(now, p) { return now }; return under(p) }
+    private func here(_ p: CGPoint) -> Int? { if let on = onBar { return on.session }; if let now = inside, contains(now, p) { return now }; return under(p) }
 
     private func contains(_ session: Int, _ p: CGPoint) -> Bool { windows[session].flatMap { frames[$0.id] }.map { $0.contains(p) } ?? false }
 
@@ -186,6 +291,7 @@ final class Pointer {
         guard let e = CGEvent(mouseEventSource: Self.source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
         e.setIntegerValueField(.eventSourceUserData, value: Self.mark)
         e.post(tap: .cghidEventTap)
+        if let on = onBar { strips[on.session]?.strip.pointer(at: nil, on: .zero); onBar = nil }
         inside = session; locked = now() + 0.12; last = p; push = 0
         log("pointer: to connection \(session)'s window, \(why)")
         // A click goes to what's on top there, so the window comes up if something covers it. Only once the
