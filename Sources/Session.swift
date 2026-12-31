@@ -327,9 +327,9 @@ final class Session {
             }
         } ?? PatternSource(queue: queue, noise: options.noise, onImage: onImage)
         self.source = source
-        let (width, height, fps) = (size.width, size.height, fps)
+        let (width, height, fps) = (size.width, size.height, fps), shown = Wire.shown(points, scale: options.scale)
         Task { [weak self] in
-            do { try await source.start(width: width, height: height, fps: fps) } catch {
+            do { try await source.start(width: width, height: height, fps: fps, shown: shown) } catch {
                 self?.queue.async { if self?.sequence == mine { self?.fail((error as? WireError)?.description ?? error.localizedDescription) } }
             }
             // Stopped while it was starting: a capture that came up late has no one to stop it.

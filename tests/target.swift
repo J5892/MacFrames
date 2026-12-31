@@ -41,7 +41,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
     let scroller = NSTextView.scrollableTextView()
     lazy var text = scroller.documentView as! NSTextView
     let choice = NSPopUpButton(frame: NSRect(x: 20, y: 260, width: 200, height: 28), pullsDown: false)
-    var panel: NSPanel?, timer: Timer?
+    var panel: NSPanel?, bubble: NSWindow?, timer: Timer?
     func applicationDidFinishLaunching(_: Notification) {
         window.title = "Window panel test"
         let v = window.contentView!
@@ -82,6 +82,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
             if w[1] == "1" {
                 let p = NSPanel(contentRect: NSRect(x: window.frame.minX + 300, y: window.frame.minY + 60, width: 220, height: 300), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 p.level = .popUpMenu; p.backgroundColor = .orange; p.orderFrontRegardless(); panel = p
+            }
+        case "bubble":  // a window of its own in the corner, as a browser shows a link's address
+            if let b = bubble { window.removeChildWindow(b); b.orderOut(nil); bubble = nil }
+            if w[1] == "1" {
+                let b = NSWindow(contentRect: NSRect(x: window.frame.minX, y: window.frame.minY, width: 260, height: 22), styleMask: [.borderless], backing: .buffered, defer: false)
+                b.backgroundColor = .darkGray; b.ignoresMouseEvents = true
+                window.addChildWindow(b, ordered: .above); bubble = b
             }
         case "back": window.orderBack(nil)
         case "sheet":

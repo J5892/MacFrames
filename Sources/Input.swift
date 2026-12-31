@@ -52,7 +52,7 @@ final class Input {
     /// send it running from the pointer.
     private func point() -> CGPoint? {
         guard let at, let frame = press?.frame ?? WindowInfo.one(window.id)?.frame else { return nil }
-        return Wire.desktopPoint(x: at.x, y: at.y, video: press?.video ?? video, frame: frame)
+        return Wire.desktopPoint(x: at.x, y: at.y, video: press?.video ?? video, frame: frame, scale: options.scale)
     }
 
     /// Whether what's under the point is this window, or a menu or pop-up of its app. Other apps' windows

@@ -35,13 +35,22 @@ enum Wire {
         return (max(64, Int(w) / 2 * 2), max(64, Int(h) / 2 * 2))
     }
 
+    /// The part of a window of that size that its stream shows, from the top left, in points: all but
+    /// what's left of a pixel pair. So a picture's pixels are the window's own, and nothing is scaled
+    /// by a hair, which blurs text and comes out a little differently for each way of capturing.
+    static func shown(_ size: CGSize, scale: Double) -> CGSize {
+        let w = max(1, size.width * scale), h = max(1, size.height * scale)
+        let each = scale * min(1, 8192 / max(w, h)), stream = streamSize(size, scale: scale)
+        return CGSize(width: min(size.width, Double(stream.width) / each), height: min(size.height, Double(stream.height) / each))
+    }
+
     /// Where a point of the picture is on the Mac's desktop. Kept inside the window, so a click on
     /// the panel's edge can't land on what's beside it.
-    static func desktopPoint(x: Double, y: Double, video: (width: Int, height: Int), frame: CGRect) -> CGPoint? {
+    static func desktopPoint(x: Double, y: Double, video: (width: Int, height: Int), frame: CGRect, scale: Double) -> CGPoint? {
         guard x.isFinite, y.isFinite, video.width > 0, video.height > 0, frame.width > 1, frame.height > 1 else { return nil }
-        let u = min(max(x / Double(video.width), 0), 1), v = min(max(y / Double(video.height), 0), 1)
-        return CGPoint(x: frame.minX + min(u * frame.width, frame.width - 1),
-                       y: frame.minY + min(v * frame.height, frame.height - 1))
+        let u = min(max(x / Double(video.width), 0), 1), v = min(max(y / Double(video.height), 0), 1), part = shown(frame.size, scale: scale)
+        return CGPoint(x: frame.minX + min(u * part.width, frame.width - 1),
+                       y: frame.minY + min(v * part.height, frame.height - 1))
     }
 }
 

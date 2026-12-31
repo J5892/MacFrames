@@ -22,7 +22,7 @@ None of these need a permission or touch your own pairing, except `real.js`.
 - `node tests/run.js`: the protocol, Sunshine's pairing, the picture and a slow link, with a made-up window.
 - `node tests/pair.js`: this app's own pairing, from the headset's side.
 - `tests/headset.sh` and `tests/pairing.sh`: the headset app, out of sight on the headset, with made-up keys, windows and pictures. They need `./build.sh`, and `headset/install.sh --files` or, with `--flatpak`, the Flatpak installed there.
-- `node tests/real.js picture` and `node tests/real.js input`: a real window and the installed app. `input` takes the pointer and keyboard for half a minute.
+- `node tests/real.js picture`, `node tests/real.js bubble` and `node tests/real.js input`: a real window and the installed app. `picture` brings the test window to the front for a moment, `bubble` doesn't, and `input` takes the pointer and keyboard for half a minute. A path after it tries another copy of the app, such as `build/MacFrames.app`.
 
 ## Pictures
 

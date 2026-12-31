@@ -4,7 +4,7 @@ import CoreMedia
 import ScreenCaptureKit
 
 protocol Source: AnyObject {
-    func start(width: Int, height: Int, fps: Int) async throws
+    func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws
     func follow(_ window: WindowInfo, popups: [WindowInfo]) async
     func stop()
 }
@@ -15,7 +15,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     private let onImage: (CVPixelBuffer) -> Void
     private let onEnd: (String) -> Void
     private var stream: SCStream?
-    private var size = (width: 0, height: 0, fps: 60)
+    private var size = (width: 0, height: 0, fps: 60), part = CGSize.zero   // the picture, and the part of the window in it
     private var switching = false, held: CVPixelBuffer?   // on `queue`
     private var shown: (popups: [CGWindowID], frame: CGRect) = ([], .zero)
 
@@ -28,19 +28,20 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     }
 
-    func start(width: Int, height: Int, fps: Int) async throws {
+    func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws {
         guard CGPreflightScreenCaptureAccess() else { throw WireError("allow Screen Recording for MacFrames on the Mac") }
         guard let target = try await Self.content().windows.first(where: { $0.windowID == window.id }) else {
             throw WireError("The selected window has closed")
         }
-        size = (width, height, fps)
+        size = (width, height, fps); part = shown
         let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: config(), delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream
         try await stream.startCapture()
     }
 
-    private func config(part: CGRect? = nil) -> SCStreamConfiguration {
+    /// `at`: where the window is on the display that is captured, when it's a display and not the window.
+    private func config(at: CGPoint = .zero) -> SCStreamConfiguration {
         let c = SCStreamConfiguration()
         c.width = size.width; c.height = size.height
         c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(size.fps))
@@ -55,7 +56,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         c.ignoreShadowsDisplay = true
         c.ignoreGlobalClipSingleWindow = true  // the part past the display's edge too
         c.includeChildWindows = true
-        if let part { c.sourceRect = part }
+        c.sourceRect = CGRect(origin: at, size: part)
         return c
     }
 
@@ -86,7 +87,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
             } else if let display {
                 let over = content.windows.filter { ids.contains($0.windowID) }
                 try await stream.updateContentFilter(SCContentFilter(display: display, including: [target] + over))
-                try await stream.updateConfiguration(config(part: now.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)))
+                try await stream.updateConfiguration(config(at: CGPoint(x: now.frame.minX - display.frame.minX, y: now.frame.minY - display.frame.minY)))
             }
         } catch {
             log("capture: can't follow a menu: \(error.localizedDescription)")
@@ -135,7 +136,7 @@ final class PatternSource: Source {
     /// One picture, right away.
     func still(_ width: Int, _ height: Int) { prepare(width, height); draw(width, height) }
 
-    func start(width: Int, height: Int, fps: Int) async throws {
+    func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws {
         prepare(width, height)
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: 1 / Double(fps))
