@@ -1,6 +1,6 @@
 # Building and testing
 
-The Mac app needs Xcode or its Command Line Tools: `./build.sh && ./install.sh` builds it and puts it in Applications.
+The Mac app needs Xcode or its Command Line Tools: `./build.sh && ./install.sh` builds it and puts it in Applications. `./build.sh` also makes `build/tests/MacFrames.app`, which takes the tests' options (`-D TESTS`). Don't hand that one out: with those options another program can use the permissions it has.
 
 The headset app is built on a headset, over SSH from the Mac, with what SteamOS has already:
 
@@ -22,7 +22,7 @@ None of these need a permission or touch your own pairing, except `real.js`.
 - `node tests/run.js`: the protocol, Sunshine's pairing, the picture and a slow link, with a made-up window.
 - `node tests/pair.js`: this app's own pairing, from the headset's side.
 - `tests/headset.sh` and `tests/pairing.sh`: the headset app, out of sight on the headset, with made-up keys, windows and pictures. They need `./build.sh`, and `headset/install.sh --files` or, with `--flatpak`, the Flatpak installed there.
-- `node tests/real.js picture`, `node tests/real.js bubble` and `node tests/real.js input`: a real window and the installed app. `picture` brings the test window to the front for a moment, `bubble` doesn't, and `input` takes the pointer and keyboard for half a minute. A path after it tries another copy of the app, such as `build/MacFrames.app`.
+- `node tests/real.js picture`, `node tests/real.js bubble` and `node tests/real.js input`: a real window and the tests' build of the app, `build/tests/MacFrames.app`. It has the installed app's permissions if both are signed with the same certificate. `picture` brings the test window to the front for a moment, `bubble` doesn't, and `input` takes the pointer and keyboard for half a minute.
 
 ## Pictures
 

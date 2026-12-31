@@ -195,7 +195,7 @@ private:
     struct Refused {};
     SSL_CTX *context = nullptr;
     SSL *tls = nullptr;
-    struct Pin { std::string want; bool any = false, wrong = false; std::string seen, der; } pin;
+    struct Pin { std::string want; bool any = false, wrong = false; } pin;
     std::string out;
     size_t written = 0;
     std::vector<uint8_t> in;
@@ -215,9 +215,8 @@ private:
         auto *s = static_cast<SSL *>(X509_STORE_CTX_get_ex_data(store, SSL_get_ex_data_X509_STORE_CTX_idx()));
         auto *pin = s ? static_cast<Pin *>(SSL_get_app_data(s)) : nullptr;
         if (!pin) return 0;
-        pin->seen = pinOf(X509_STORE_CTX_get_current_cert(store));
-        pin->der = derOf(X509_STORE_CTX_get_current_cert(store));
-        pin->wrong = pin->seen.empty() || (!pin->any && pin->seen != pin->want);
+        const std::string seen = pinOf(X509_STORE_CTX_get_current_cert(store));
+        pin->wrong = seen.empty() || (!pin->any && seen != pin->want);
         return !pin->wrong;
     }
 
@@ -253,7 +252,11 @@ private:
             if (pin.wrong) throw Astray("The computer at your Mac's address isn't the one this headset was paired with");
             throw Refused{};
         }
-        peer = pin.der, peerPin = pin.seen;
+        // Looked at again here, whatever became of check().
+        X509 *shown = SSL_get1_peer_certificate(tls);
+        peer = derOf(shown), peerPin = pinOf(shown);
+        X509_free(shown);
+        if (peer.empty() || peerPin.empty() || (!pin.any && peerPin != pin.want)) throw Astray("The computer at your Mac's address isn't the one this headset was paired with");
         SSL_set_mode(tls, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
         SSL_set_options(tls, SSL_OP_NO_RENEGOTIATION);
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);

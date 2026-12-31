@@ -1,10 +1,10 @@
 // node tests/real.js picture|bubble|input [APP]: the same from the headset's side with a real window, one of
-// tests/target.swift. It uses the installed app, which has the permissions; "input" takes the
+// tests/target.swift. It uses the tests' build, which has the installed app's permissions if both are signed with one certificate; "input" takes the
 // pointer and the keyboard for half a minute.
 const { connect, pinOf } = require('./client'), { execFileSync, spawn, execSync } = require('child_process')
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert')
 const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftmw-')), port = 24511
-const phase = process.argv[2] || 'picture', app = process.argv[3] || '/Applications/MacFrames.app'
+const phase = process.argv[2] || 'picture', app = process.argv[3] || `${root}/build/tests/MacFrames.app`
 const make = name => {
   execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=' + name,
     '-keyout', `${dir}/${name}.key`, '-out', `${dir}/${name}.pem`], { stdio: 'ignore' })

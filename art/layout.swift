@@ -11,6 +11,17 @@ struct Record { let name: String, id: String, type: String, data: Data }
 func blob(_ name: String, _ id: String, _ data: Data) -> Record { Record(name: name, id: id, type: "blob", data: be(UInt32(data.count)) + data) }
 func place(_ name: String, _ x: UInt32, _ y: UInt32) -> Record { blob(name, "Iloc", be(x) + be(y) + be(0xFFFF_FFFF) + be(0xFFFF_0000)) }
 
+/// A bookmark has the ids of the disks its file is on, one of them this Mac's own. On any other Mac they fit
+/// nothing anyway, so they become zeros.
+func unnamed(_ bookmark: Data) -> Data {
+    var data = bookmark
+    let id = #/[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/#
+    for found in String(decoding: data.map { $0 < 128 ? $0 : 0 }, as: UTF8.self).matches(of: id) {
+        while let at = data.range(of: Data(found.output.utf8)) { data.replaceSubrange(at, with: Data("00000000-0000-0000-0000-000000000000".utf8)) }
+    }
+    return data
+}
+
 @main enum Layout {
     static func main() {
         let volume = CommandLine.arguments[1], picture = volume + "/.background/background.tiff"
@@ -19,7 +30,7 @@ func place(_ name: String, _ x: UInt32, _ y: UInt32) -> Record { blob(name, "Ilo
             blob(".", "icvp", plist(["viewOptionsVersion": 1, "backgroundType": 2, "backgroundImageAlias": FileHandle.standardInput.readDataToEndOfFile(), "backgroundColorRed": 1.0, "backgroundColorGreen": 1.0, "backgroundColorBlue": 1.0,
                                      "arrangeBy": "none", "gridSpacing": 100.0, "gridOffsetX": 0.0, "gridOffsetY": 0.0, "iconSize": 112.0, "textSize": 13.0, "labelOnBottom": true, "showIconPreview": true, "showItemInfo": false,
                                      "scrollPositionX": 0.0, "scrollPositionY": 0.0])),
-            blob(".", "pBBk", try! URL(fileURLWithPath: picture).bookmarkData()),
+            blob(".", "pBBk", unnamed(try! URL(fileURLWithPath: picture).bookmarkData())),
             Record(name: ".", id: "vSrn", type: "long", data: be(1)),
             place("Applications", 440, 190),
             place("MacFrames.app", 160, 190),

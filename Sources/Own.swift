@@ -5,7 +5,10 @@ import Foundation
 import Security
 
 final class Own {
-    struct Headset: Codable { var name: String, cert: Data, added: Date }
+    struct Headset: Codable {
+        var name: String, cert: Data, added: Date
+        var via: Data?   // the client of Sunshine's that asked for this pairing: it lasts as long as that one's
+    }
 
     let folder: String
     private let lock = NSLock()
@@ -58,23 +61,36 @@ final class Own {
     }
 
     var headsets: [Headset] { lock.withLock { read() } }
-    func knows(_ cert: Data) -> Bool { headsets.contains { $0.cert == cert } }
-    func add(_ name: String, _ cert: Data) throws {
-        try lock.withLock { try write(read().filter { $0.cert != cert } + [Headset(name: Own.plain(name), cert: cert, added: Date())]) }
+    /// `clients`: those paired with Sunshine now, or nil when there's no Sunshine here (any more).
+    func knows(_ cert: Data, clients: @autoclosure () -> Set<Data>?) -> Bool {
+        guard let headset = headsets.first(where: { $0.cert == cert }) else { return false }
+        guard let via = headset.via, let clients = clients() else { return true }
+        return clients.contains(via)
+    }
+    /// A client of Sunshine's has one pairing of this app's at most.
+    func add(_ name: String, _ cert: Data, via: Data? = nil) throws {
+        try lock.withLock {
+            let others = read().filter { $0.cert != cert && (via == nil || $0.via != via) }
+            try write(others + [Headset(name: Own.plain(name), cert: cert, added: Date(), via: via)])
+        }
     }
     func forget(_ cert: Data) throws { try lock.withLock { try write(read().filter { $0.cert != cert }) } }
 
     /// A name as a stranger gave it, fit for a menu.
     static func plain(_ name: String) -> String {
-        let kept = String(name.unicodeScalars.filter { $0.properties.isAlphabetic || $0.isASCII && $0.value >= 32 && $0.value != 127 }.map(Character.init).prefix(40))
+        // (some letters are drawn as nothing at all)
+        let kept = String(name.unicodeScalars.filter { ($0.properties.isAlphabetic && !$0.properties.isDefaultIgnorableCodePoint) || $0.isASCII && $0.value >= 32 && $0.value != 127 }.map(Character.init).prefix(40))
         return kept.trimmingCharacters(in: .whitespaces).isEmpty ? "Headset" : kept
     }
 }
 
 /// Both sides show each other that they have the same six digits, a bit at a time, as Bluetooth's
 /// passkey pairing does: each commits to the bit with a hash before either opens theirs. The hashes
-/// cover both certificates, so someone in between has to guess, once, and has a chance in a million.
-/// The digits themselves never go over the network.
+/// cover both certificates, so nobody can pass the messages on. The digits never go over the network.
+/// A round that fails tells the other side one bit, so a code is good for one try with one headset
+/// (see Pairing). Then a guess has a chance in a million. Someone who sits between a real headset and
+/// the Mac while the code is typed learns each bit from the headset until the first wrong guess, and
+/// has 21 in a million, about 1 in 50,000, once.
 struct Proof {
     static let rounds = 20
     let code: UInt32, headset: Data, mac: Data    // the certificates (DER)
@@ -110,23 +126,29 @@ struct Proof {
 }
 
 /// While someone has asked to pair a headset: the ones that are waiting for their code to be typed.
+/// A code is tried with one of them only, and after a try that failed all of them have to come again,
+/// with new codes.
 final class Pairing {
+    struct Waiting { let session: Session, name: String }
     private let lock = NSLock()
     private var isOpen = false
-    private var waiting: [(session: Session, name: String)] = []
+    private var list: [Waiting] = []
+    private var failed: Set<UInt32> = []   // while the app runs
     var onChange: () -> Void = {}     // on the main queue
 
-    var names: [String] { lock.withLock { waiting.map(\.name) } }
+    var waiting: [Waiting] { lock.withLock { list } }
     func begin() { lock.withLock { isOpen = true } }
-    func end() {
-        let sessions = lock.withLock { isOpen = false; defer { waiting = [] }; return waiting.map(\.session) }
-        sessions.forEach { $0.stop() }
+    func end() { lock.withLock { isOpen = false }; clear() }
+
+    private func clear(but kept: Session? = nil) {
+        let sessions = lock.withLock { defer { list = [] }; return list.map(\.session) }
+        sessions.filter { $0 !== kept }.forEach { $0.stop() }
     }
 
     func join(_ session: Session, _ name: String) -> Bool {
         let ok = lock.withLock {
-            guard isOpen, waiting.count < 4 else { return false }
-            waiting.append((session, Own.plain(name)))
+            guard isOpen, list.count < 4 else { return false }
+            list.append(Waiting(session: session, name: Own.plain(name)))
             return true
         }
         if ok { DispatchQueue.main.async { self.onChange() } }
@@ -134,19 +156,24 @@ final class Pairing {
     }
 
     func leave(_ session: Session) {
-        lock.withLock { waiting.removeAll { $0.session === session } }
+        lock.withLock { list.removeAll { $0.session === session } }
         DispatchQueue.main.async { self.onChange() }
     }
 
-    /// Each headset that waits gets one try with the code; `done` gets the name of the one it fits.
-    func enter(_ code: UInt32, done: @escaping (String?) -> Void) {
-        let sessions = lock.withLock { waiting }
-        let all = DispatchGroup()
-        var paired: String?
-        for (session, name) in sessions {
-            all.enter()
-            session.prove(code) { ok in DispatchQueue.main.async { if ok { paired = name }; all.leave() } }
+    /// Whether the code failed before. Someone in between could keep a headset from showing a new one,
+    /// and would know some of its bits by now.
+    func wasTried(_ code: UInt32) -> Bool { lock.withLock { failed.contains(code) } }
+
+    /// One try with the code for one headset; `done` gets whether it was right.
+    func enter(_ code: UInt32, for one: Session, done: @escaping (Bool) -> Void) {
+        guard !wasTried(code), waiting.contains(where: { $0.session === one }) else { return done(false) }
+        lock.withLock { _ = failed.insert(code) }   // (until it turns out right)
+        one.prove(code) { ok in
+            DispatchQueue.main.async {
+                if ok { self.lock.withLock { self.failed.remove(code); self.isOpen = false } }
+                self.clear(but: one)
+                done(ok)
+            }
         }
-        all.notify(queue: .main) { done(paired) }
     }
 }

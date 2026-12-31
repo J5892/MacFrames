@@ -4,11 +4,19 @@ import AppKit
 if getppid() == 1 {  // opened as an app: its log goes to a file
     let folder = NSHomeDirectory() + "/Library/Logs/MacFrames"
     try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-    freopen(folder + "/macframes.log", "a", stdout)
+    umask(0o077)
+    logFile = folder + "/macframes.log"
+    chmod(logFile!, 0o600)
+    trimLog()
+    freopen(logFile!, "a", stdout)
 }
-var options = Options(), headless = false
+var options = Options()
 options.pattern = UserDefaults.standard.bool(forKey: "testPicture")
 if UserDefaults.standard.double(forKey: "scale") >= 0.5 { options.scale = min(3, UserDefaults.standard.double(forKey: "scale")) }
+#if TESTS
+// Only in the build for the tests (build.sh): with these, another program could start the app with keys of
+// its own, and with the permissions this app has.
+var headless = false
 var arguments = CommandLine.arguments.dropFirst()
 while let a = arguments.popFirst() {
     switch a {
@@ -36,6 +44,9 @@ while let a = arguments.popFirst() {
     default: break  // (macOS adds its own)
     }
 }
+#else
+let headless = false
+#endif
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let server: Server
@@ -65,7 +76,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(true, forKey: "welcomed")
             setup.show()
         }
+        #if TESTS
         if headless, options.own != nil { readCommands() }
+        #endif
     }
 
     /// Opened again while it runs, as from Applications: there's no other sign of it than in the menu bar.
@@ -112,7 +125,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return bar
     }
 
-    /// For the tests, in the window's place: "pair", "code 123456", "close" and "forget", a line each.
+    #if TESTS
+    /// For the tests, in the window's place: "pair", "code 123456" (and which of several headsets, from 0),
+    /// "close" and "forget", a line each.
     private func readCommands() {
         FileHandle.standardInput.readabilityHandler = { [server] handle in
             let data = handle.availableData
@@ -121,7 +136,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 DispatchQueue.main.async {
                     switch line.split(separator: " ").first {
                     case "pair": server.pairing.begin(); print("pairing")
-                    case "code": server.pairing.enter(UInt32(line.dropFirst(5)) ?? 0) { print("paired: \($0 ?? "nobody")") ; fflush(stdout) }
+                    case "code":
+                        let words = line.split(separator: " "), waiting = server.pairing.waiting, which = words.count > 2 ? Int(words[2]) ?? 0 : 0
+                        guard waiting.count == 1 || words.count > 2, waiting.indices.contains(which) else { print("paired: nobody, \(waiting.count) waiting"); break }
+                        if server.pairing.wasTried(UInt32(words[1]) ?? 0) { print("paired: nobody, tried already"); break }
+                        server.pairing.enter(UInt32(words[1]) ?? 0, for: waiting[which].session) { print("paired: \($0 ? waiting[which].name : "nobody")"); fflush(stdout) }
                     case "close": server.pairing.end(); print("closed")
                     case "forget": server.own.headsets.forEach(server.forget); print("forgot")
                     default: break
@@ -131,6 +150,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
+    #endif
 
     func applicationWillTerminate(_: Notification) {
         server.stop()

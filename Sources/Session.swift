@@ -16,6 +16,8 @@ final class Session {
     private let own: Own, mac: Server.Myself?, pairing: Pairing
     private(set) var peer: Data?             // the certificate it showed
     private(set) var stranger = false        // not paired: it may do that, and nothing else
+    private(set) var greeted = false         // it has shown a certificate, and that it has its key
+    let from: Data                           // its address
     private var mine = false                 // it came to this app's own port
     private var proof: Proof?, proved: ((Bool) -> Void)?, name = ""
     private var ended = false
@@ -50,9 +52,10 @@ final class Session {
     private var looking = false
     private var listed = Data(), sent: [String: Data] = [:]  // what the headset has
 
-    init(options: Options, own: Own, mac: Server.Myself?, pairing: Pairing, onEnd: @escaping (Session) -> Void) {
+    init(from: Data, options: Options, own: Own, mac: Server.Myself?, pairing: Pairing, onEnd: @escaping (Session) -> Void) {
         Self.numbers += 1
         number = Self.numbers
+        self.from = from
         self.options = options; self.own = own; self.mac = mac; self.pairing = pairing; self.onEnd = onEnd
         queue = DispatchQueue(label: "session \(number)", qos: .userInteractive)
     }
@@ -68,12 +71,15 @@ final class Session {
             return known || strangers
         }) { [weak self] event in
             switch event {
-            case .ready: break
+            case .ready: self?.greeted = true
             case .data(let data): self?.received(data)
             case .closed(let why): self?.end(why)
             }
         }
         queue.async { self.link.start() }
+        queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            if let self, !self.greeted { self.end("no handshake came") }
+        }
         queue.asyncAfter(deadline: .now() + 15) { [weak self] in
             if let self, self.kind == .new { self.end("no request came") }
         }
@@ -130,11 +136,12 @@ final class Session {
                 guard pairing.join(self, name) else { throw WireError("Choose “Pair a headset…” in the menu of MacFrames on your Mac") }
                 kind = .pair
                 log("connection \(number): a headset wants to pair")
-                link.send(Wire.json(["version": 1, "pair": "code"]))
-            case "enroll" where !stranger:
-                // From a headset Sunshine already trusts: it gets a key of this app's, and needs Frametop's no more.
+                link.send(Wire.json(["version": 1, "pair": "code", "name": Host.current().localizedName ?? "this Mac"]))
+            case "enroll" where !mine:
+                // From a headset Sunshine already trusts, on that port: it gets a key of this app's, and needs
+                // Frametop's files no more. Taken out of Sunshine, it's out here as well.
                 guard let mac, let cert = (request["cert"] as? String).flatMap({ Data(base64Encoded: $0) }), SecCertificateCreateWithData(nil, cert as CFData) != nil else { throw WireError("Expected a certificate") }
-                try own.add(request["name"] as? String ?? "", cert)
+                try own.add(request["name"] as? String ?? "", cert, via: peer)
                 kind = .list
                 log("connection \(number): a headset paired with Sunshine is paired with this app now too")
                 link.send(Wire.json(["version": 1, "pin": mac.pin, "port": Int(mac.port)]))

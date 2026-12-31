@@ -11,6 +11,7 @@
 #include <string>
 #include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -26,6 +27,12 @@ inline std::string folder() {
         const std::string flatpak = env("FLATPAK_ID"), display = env("GAMESCOPE_WAYLAND_DISPLAY");
         const std::string f = runtime() + (flatpak.empty() ? "/macframes" : "/app/" + flatpak) + "/open-" + (display.empty() ? "none" : std::filesystem::path(display).filename().string());
         std::error_code none;
+        // (without a runtime folder it's in /tmp, where another user could have made it first)
+        if (const std::string r = runtime(); env("XDG_RUNTIME_DIR").empty()) {
+            struct stat s{};
+            mkdir(r.c_str(), 0700);
+            if (lstat(r.c_str(), &s) || !S_ISDIR(s.st_mode) || s.st_uid != getuid() || s.st_mode & 077) return std::string("/nowhere");
+        }
         std::filesystem::create_directories(f, none);
         return f;
     }();

@@ -66,4 +66,12 @@ func log(_ text: String) {
     fflush(stdout)
 }
 
+/// Once the log has grown big, it starts over, and the one before is kept.
+func trimLog() {
+    guard let file = logFile, let size = (try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? Int, size > 5 << 20 else { return }
+    rename(file, file + ".old")
+    freopen(file, "a", stdout)
+}
+var logFile: String?
+
 func now() -> Double { ProcessInfo.processInfo.systemUptime }

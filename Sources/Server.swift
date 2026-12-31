@@ -58,6 +58,7 @@ final class Server {
             do { try listen(); mineProblem = "" } catch { mineProblem = "\(error)" }
         }
         checkSunshine()
+        trimLog()
         let now = [mineProblem, frametopProblem].filter { !$0.isEmpty }.joined(separator: ". ")
         if now != problem, !now.isEmpty { log(now) }
         problem = now
@@ -68,11 +69,13 @@ final class Server {
         let files = try own.paths(), identity = try Sunshine.identity(cert: files.cert, key: files.key), own = own
         guard let cert = (try? String(contentsOfFile: files.cert, encoding: .utf8)).flatMap(Sunshine.der), let pin = Own.pin(cert) else { throw WireError("This app's certificate can't be read") }
         myself = Myself(cert: cert, pin: pin, port: options.ownPort)
-        mine = try Listener(port: options.ownPort, address: options.listen) { [weak self] fd in
+        let sunshine = options.sunshine
+        mine = try Listener(port: options.ownPort, address: options.listen) { [weak self] fd, from in
             guard let self else { close(fd); return }
             // Strangers get in to pair and nothing else, a few at a time.
-            guard self.sessions.filter({ $0.stranger }).count < 6 else { close(fd); return }
-            self.accept(fd, identity, strangers: true) { own.knows($0) }
+            let strangers = self.sessions.filter { $0.greeted && $0.stranger }
+            guard strangers.count < 6, strangers.filter({ $0.from == from }).count < 3 else { close(fd); return }
+            self.accept(fd, from, identity, strangers: true) { own.knows($0, clients: Sunshine.find(in: sunshine).map(Sunshine.pairedClients)) }
         }
         log("listening on port \(options.ownPort) for headsets paired with this app")
     }
@@ -93,8 +96,8 @@ final class Server {
         do {
             let identity = try Sunshine.identity(cert: paths.cert, key: paths.key)
             // A client's certificate is self-signed: it's good if it's exactly one that's paired.
-            listener = try Listener(port: options.port, address: options.listen) { [weak self] fd in
-                self?.accept(fd, identity, strangers: false) { Sunshine.pairedClients(paths).contains($0) }
+            listener = try Listener(port: options.port, address: options.listen) { [weak self] fd, from in
+                self?.accept(fd, from, identity, strangers: false) { Sunshine.pairedClients(paths).contains($0) }
             }
             certificate = now
             frametopProblem = ""
@@ -102,9 +105,11 @@ final class Server {
         } catch { frametopProblem = "For Frametop: \(error)" }
     }
 
-    private func accept(_ fd: Int32, _ identity: SecIdentity, strangers: Bool, _ allowed: @escaping (Data) -> Bool) {
-        guard sessions.count < 16 else { close(fd); return }
-        let session = Session(options: options, own: own, mac: myself, pairing: pairing) { [weak self] session in
+    private func accept(_ fd: Int32, _ from: Data, _ identity: SecIdentity, strangers: Bool, _ allowed: @escaping (Data) -> Bool) {
+        // Those that haven't shown who they are can't keep the others out. (A headset's panels come all at once.)
+        let unknown = sessions.filter { !$0.greeted }
+        guard sessions.count - unknown.count < 48, unknown.count < 48, unknown.filter({ $0.from == from }).count < 16 else { close(fd); return }
+        let session = Session(from: from, options: options, own: own, mac: myself, pairing: pairing) { [weak self] session in
             DispatchQueue.main.async {
                 self?.sessions.removeAll { $0 === session }
                 self?.onChange()

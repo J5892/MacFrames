@@ -17,7 +17,7 @@ for (const n of [0, 1]) {
 }
 const both = [{ name: 'a', cert: paired.cert, uuid: '1', enabled: true }, { name: 'b', cert: disabled.cert, uuid: '2', enabled: 'false' }]
 state(both)
-const app = spawn(`${root}/build/MacFrames.app/Contents/MacOS/macframes`,
+const app = spawn(`${root}/build/tests/MacFrames.app/Contents/MacOS/macframes`,
   ['--headless', '--only-pattern', '--noise', '--listen', '127.0.0.1', '--port', port, '--sunshine', dir])
 let log = ''
 app.stdout.on('data', d => log += d); app.stderr.on('data', d => log += d)

@@ -12,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), json = p => JSON.parse(
 let app, out = ''
 const run = (...more) => {
   out = ''
-  app = spawn(`${root}/build/MacFrames.app/Contents/MacOS/macframes`,
+  app = spawn(`${root}/build/tests/MacFrames.app/Contents/MacOS/macframes`,
     ['--headless', '--only-pattern', '--listen', '127.0.0.1', '--port', port, '--own-port', own, '--own', `${dir}/own`, ...more])
   app.stdout.on('data', d => out += d); app.stderr.on('data', d => out += d)
   return said('for headsets paired with this app')
@@ -57,19 +57,44 @@ const no = /isn't paired/, tests = {
   },
   async 'wrong codes fail, whichever digit is wrong'() {
     await tell('pair', 'pairing')
-    for (const [typed, shown] of [[123456, 123457], [123456, 654321], [1, 524289], [999999, 0]]) { const r = await pair(frame, typed, shown); assert(r.error, JSON.stringify(r)) }
+    for (const [typed, shown] of [[123456, 123457], [234567, 654321], [1, 524289], [999999, 0]]) { const r = await pair(frame, typed, shown); assert(r.error, JSON.stringify(r)) }
     assert.match((await ask(frame, LIST)).error, no)
   },
   async 'someone in between fails with the right code'() {
-    assert((await pair(frame, 111111, 111111, { mac: der(other.cert) })).error); assert((await pair(frame, 111111, 111111, { headset: other.cert })).error)
+    assert((await pair(frame, 111111, 111111, { mac: der(other.cert) })).error); assert((await pair(frame, 111112, 111112, { headset: other.cert })).error)
     assert.match((await ask(frame, LIST)).error, no)
   },
   async 'messages out of turn end it'() {
+    let n = 500
     for (const bad of [{ nonce: Buffer.alloc(32).toString('base64') }, { commit: 'AAAA' }, {}]) {
-      const c = await open(frame); c.send('J', { version: 1, op: 'pair', name: 'x' }); await c.next(); await tell('code 5'); await c.next()
+      const c = await open(frame); c.send('J', { version: 1, op: 'pair', name: 'x' }); await c.next(); await tell('code ' + ++n); await c.next()
       c.send('J', bad); assert(json(await c.next()).error); c.close(); await said('paired: nobody')
     }
     const c = await open(frame); c.send('J', { version: 1, op: 'pair', name: 'x' }); await c.next(); c.send('J', LIST); assert(json(await c.next()).error); c.close()
+  },
+  async 'a code that failed once is never good again'() {
+    const c = await open(frame); c.send('J', { version: 1, op: 'pair', name: 'x' }); assert.equal(json(await c.next()).pair, 'code')
+    await tell('code 123456', 'tried already'); await sleep(200); assert(!c.closed && !c.packets.length, 'it got a try'); c.close(); await sleep(100)
+  },
+  async 'of several that wait, only the chosen one gets a try, and all start over when it fails'() {
+    const all = []
+    for (const who of [other, frame, other]) { const c = await open(who); c.send('J', { version: 1, op: 'pair', name: 'n' }); assert.equal(json(await c.next()).pair, 'code'); all.push(c) }
+    await tell('code 700001', 'nobody, 3 waiting'); await sleep(200); assert(all.every(c => !c.packets.length), 'one got a try')
+    await tell('code 700002 1'); assert.equal(json(await all[1].next()).pair, 'go'); const lost = await prove(all[1], 700003, frame.cert); assert(lost.error)
+    await said('paired: nobody'); await sleep(300); assert(all.every(c => c.closed), 'one still waits'); assert(all[0].packets.length + all[2].packets.length === 0, 'another learned something')
+  },
+  async 'names can\'t hide or trick'() {
+    const c = await open(frame); c.send('J', { version: 1, op: 'pair', name: '\u3164\u115f\u202e\n' }); const a = json(await c.next()); assert.equal(a.pair, 'code'); assert(a.name, 'the Mac has no name')
+    await tell('code 700004'); await c.next(); assert.equal(await prove(c, 700004, frame.cert), 'paired'); await said('paired: Headset'); c.close()
+    await tell('forget', 'forgot'); await tell('pair', 'pairing')
+  },
+  async 'connections that say nothing keep nobody out'() {
+    const idle = Array.from({ length: 12 }, () => require('net').connect(own, '127.0.0.1')); idle.forEach(i => i.on('error', () => {})); await sleep(300)
+    assert.match((await ask(frame, LIST)).error, no); await sleep(5300); assert(idle.every(i => i.destroyed || i.readyState !== 'open'), 'they stay'); idle.forEach(i => i.destroy())
+  },
+  async 'only ciphers with a new key each time'() {
+    const raw = o => new Promise((ok, bad) => { const s = require('tls').connect({ host: '127.0.0.1', port: own, ...frame, rejectUnauthorized: false, ...o }, () => { ok(s.getCipher().name); s.destroy() }); s.on('error', bad) })
+    assert.match(await raw({}), /ECDHE/); await assert.rejects(raw({ ciphers: 'AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:@SECLEVEL=0', maxVersion: 'TLSv1.2' }))
   },
   async 'the right code pairs it, and nobody else'() {
     assert.equal(await pair(frame, 42), 'paired'); await said('paired: test frame')
@@ -90,6 +115,11 @@ const no = /isn't paired/, tests = {
     assert.match((await ask(sun, LIST)).error, no); await assert.rejects(async () => { if (!await ask(other, LIST, port)) throw new Error('refused') })
     const got = await ask(sun, { op: 'enroll', name: 'enrolled', cert: der(other.cert).toString('base64') }, port)
     const c = await connect({ port: got.port, ...other, pin: got.pin }); c.send('J', { version: 1, ...LIST }); assert.equal(json(await c.next()).windows.length, 1); c.close()
+    assert((await ask(other, { op: 'enroll', name: 'x', cert: der(host.cert).toString('base64') })).error, 'a paired one brought another')
+    const state = devices => fs.writeFileSync(`${dir}/state.json`, JSON.stringify({ root: { named_devices: devices } })), its = JSON.parse(fs.readFileSync(`${dir}/state.json`)).root.named_devices
+    state([]); assert.match((await ask(other, LIST)).error, no, 'out of Sunshine, but still in here'); assert.equal((await ask(frame, LIST)).windows.length, 1)
+    state(its); assert.equal((await ask(other, LIST)).windows.length, 1)
+    await ask(sun, { op: 'enroll', name: 'second', cert: der(host.cert).toString('base64') }, port); assert.match((await ask(other, LIST)).error, no, 'one client has two')
     assert((await ask(sun, { op: 'enroll', name: 'x', cert: 'AAAA' }, port)).error); assert.equal((await ask(sun, LIST, port)).windows.length, 1)
   },
   async 'a forgotten headset is out at once'() {

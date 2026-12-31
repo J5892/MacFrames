@@ -18,7 +18,7 @@ node -e 'const fs=require("fs"),[,d]=process.argv,{pinOf}=require("./tests/clien
 cp "$work/client.pem" "$work/ft/one/client.pem"; cp "$work/client.key" "$work/ft/one/key.pem"
 mkfifo "$work/say"; exec 3<>"$work/say"
 # (only the test picture is offered, so it can listen on the network)
-"build/MacFrames.app/Contents/MacOS/macframes" --headless --only-pattern --listen "$mac" --port 24561 --own-port 24562 --own "$work/own" --sunshine "$work" <&3 > "$work/log" 2>&1 &
+"build/tests/MacFrames.app/Contents/MacOS/macframes" --headless --only-pattern --listen "$mac" --port 24561 --own-port 24562 --own "$work/own" --sunshine "$work" <&3 > "$work/log" 2>&1 &
 until grep -q "for Frametop" "$work/log"; do sleep .1; done
 ssh "$headset" "mkdir -p $there/home/.local/share"; scp -qr "$work/ft" "$headset:$there/home/.local/share/frametop-stream"
 ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:14501:"$mac":24561 -R 127.0.0.1:24562:"$mac":24562 "$headset" &
@@ -35,6 +35,19 @@ second=$first; for _ in $(seq 20); do second=$(code); [ "$second" != "$first" ] 
 ok "a wrong code doesn't pair, and another is shown" [ -n "$first" -a "$second" != "$first" ]
 echo "code $second" >&3; wait $run || true
 ok "it finds the Mac and pairs with the right code" grep -q "paired: frame\|paired: ..*" <(grep -v nobody "$work/log")
+# Three wrong codes in a row, then none until someone clicks.
+echo pair >&3; scp -q tests/press.py "$headset:$there/"
+on "HOME=\$PWD/home2 timeout 60 gamescope --backend headless -W 1920 -H 1080 -w 1920 -h 1080 -- bash -c '\$APP --config \$PWD/third --port 24562 --seconds 50 --shot \$PWD/third.bmp & while ! [ -e click ]; do sleep .2; done; python3 -I press.py click 680 500 && echo clicked; wait' > third.txt 2>&1" &
+run=$!
+codes() { on 'grep -a "^code" third.txt | wc -l' 2>/dev/null | tr -dc 0-9; }
+for n in 1 2 3; do
+    for _ in $(seq 25); do [ "$(codes)" = $n ] && break; sleep .3; done; sleep .5
+    last=$(on 'grep -a "^code" third.txt | tail -1' | tr -dc 0-9); printf 'code %06d\n' $(( (10#$last + 7) % 1000000 )) >&3
+done
+sleep 7; stopped=$(codes); on 'touch click'; for _ in $(seq 20); do [ "$(codes)" = 4 ] && break; sleep .3; done
+ok "three wrong codes stop it, until a click" [ "$stopped" = 3 -a "$(codes)" = 4 ]
+on 'grep -ahE "^(grid|code|macframes|clicked)" third.txt' > "$out/third.log" || true
+on 'pkill -f "[c]onfig $PWD/third" || true'; wait $run || true
 list='$APP --list --config $PWD/new'
 ok "the list comes with the new key" grep -q '"Test picture"' <(on "$list")
 on "sed -i 's/^host=.*/host=127.0.0.9/' new/mac.conf; $list; grep host= new/mac.conf" > "$work/where" || true

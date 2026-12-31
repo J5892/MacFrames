@@ -80,6 +80,9 @@ static void rounded(SDL_Surface *s, float radius) {
 
 static SDL_Surface *decoded(const uint8_t *data, size_t size) {
     if (size > 8 && !std::memcmp(data, "\x89PNG", 4)) {
+        // (a small file can hold a picture that fills the memory: its size comes first in it)
+        auto number = [&](size_t at) { return uint32_t(data[at]) << 24 | uint32_t(data[at + 1]) << 16 | uint32_t(data[at + 2]) << 8 | data[at + 3]; };
+        if (size < 33 || std::memcmp(data + 12, "IHDR", 4) || number(16) > 1024 || number(20) > 1024) return nullptr;
         SDL_Surface *s = SDL_LoadPNG_IO(SDL_IOFromConstMem(data, size), true);
         SDL_Surface *out = s ? SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32) : nullptr;
         SDL_DestroySurface(s);
@@ -108,12 +111,14 @@ public:
     std::set<std::string> open;                   // windows that have a panel already
     std::atomic<double> used{now()};              // when someone last pointed at the grid
     std::atomic<bool> hurry{false};
+    std::atomic<bool> again{false};               // someone wants another try at pairing
 
     Feed(Uint32 event, int width, int height) : event(event), width(width), height(height) { std::thread([this] { run(); }).detach(); }
 
 private:
     const Uint32 event;
     const int width, height;
+    int failed = 0;       // codes that turned out wrong
     bool plain = false;   // a Mac app from before the grid: only its list
 
     void tell() { SDL_Event e{}; e.type = event; SDL_PushEvent(&e); }
@@ -125,7 +130,14 @@ private:
                 say(std::string("grid: ") + t.what());
                 { std::lock_guard hold(lock); trouble = t.what(); code.clear(); }
                 tell();
-                pause(2, 2);
+                // Each code is a guess for whoever answers in the Mac's place, so they don't go on by themselves.
+                if (failed >= 3 && !options.mac.paired()) {
+                    pause(4, 4);
+                    tellThem("The code was wrong three times. Click here for another try");
+                    for (again = false; !again;) SDL_Delay(50);
+                    failed = 0;
+                    tellThem("Looking for your Mac…");
+                } else pause(2, 2);
             }
         }
     }
@@ -169,47 +181,63 @@ private:
         const std::string mine = certificate(mac.folder);
         const auto hosts = mac.fixed ? std::vector{mac.host} : scan(mac.port);
         if (hosts.empty()) throw Trouble("Looking for your Mac. Open MacFrames on it, on the same network");
+        // Everyone is asked before a code is shown: with two that want it, the first to answer may not be the Mac that's meant.
+        struct Asked { Mac there; std::unique_ptr<Link> link; std::string name; };
+        std::vector<Asked> ready;
         std::string why;
         for (const std::string &host : hosts) {
             Mac there = mac;
             there.host = host;
             try {
-                Link link(there, true);
+                auto link = std::make_unique<Link>(there, true);
                 json_t *ask = json_pack("{s:i, s:s, s:s}", "version", 1, "op", "pair", "name", name().c_str());
                 char *body = json_dumps(ask, JSON_COMPACT);
                 json_decref(ask);
-                link.send('J', body);
+                link->send('J', body);
                 free(body);
-                if (taken(answer(link, 15), "pair") != "code") continue;
-                uint32_t code;
-                do { std::memcpy(&code, randomBytes(4).data(), 4); } while (code >= 4'294'000'000u);   // (every code as likely)
-                code %= 1'000'000;
-                char digits[16];
-                std::snprintf(digits, sizeof digits, "%03u %03u", code / 1000, code % 1000);
-                if (options.seconds > 0) say(std::string("code ") + digits);   // (only the tests set it)
-                tellThem("Type this code in “Pair a headset…” on your Mac", digits);
-                if (taken(answer(link, 600), "pair") != "go") continue;
-                const std::string both = sha256(mine) + sha256(link.peer);
-                for (int i = 0; i < 20; ++i) {
-                    const std::string nonce = randomBytes(32);
-                    link.send('J', "{\"commit\":\"" + base64(commitment("headset", i, code, nonce, both)) + "\"}");
-                    const std::string theirs = unbase64(taken(answer(link, 15), "commit"));
-                    if (theirs.size() != 32) throw Trouble("Your Mac sent something this app doesn't understand");
-                    link.send('J', "{\"nonce\":\"" + base64(nonce) + "\"}");
-                    const std::string opened = unbase64(taken(answer(link, 15), "nonce"));
-                    if (opened.size() != 32 || commitment("mac", i, code, opened, both) != theirs) throw Trouble("That wasn't the code. Here comes a new one");
-                }
-                there.pin = link.peerPin;
-                there.keys = {there.folder};
-                there.own = true;
-                there.save();
-                mac = there;
-                say("grid: paired");
-                tellThem("Paired. Looking for your Mac's windows…");
-                return;
-            } catch (const Trouble &t) { why = t.what(); tellThem(why); }
+                json_t *said = answer(*link, 5);
+                std::string who = worded(text(said, "name"));
+                if (who.size() > 60) { size_t end = 60; while (end && (static_cast<unsigned char>(who[end]) & 0xC0) == 0x80) --end; who = who.substr(0, end) + "…"; }
+                if (taken(said, "pair") != "code") continue;
+                // (one Mac can have two addresses)
+                if (std::none_of(ready.begin(), ready.end(), [&](const Asked &a) { return a.link->peerPin == link->peerPin; })) ready.push_back({there, std::move(link), who});
+            } catch (const Trouble &t) { why = t.what(); }
         }
-        throw Trouble(why.empty() ? "Your Mac didn't answer" : why);
+        if (ready.empty()) throw Trouble(why.empty() ? "Your Mac didn't answer" : why);
+        if (ready.size() > 1) {
+            std::string names;
+            for (const Asked &a : ready) names += (names.empty() ? "" : ", ") + (a.name.empty() ? a.there.host : a.name + " (" + a.there.host + ")");
+            throw Trouble("More than one Mac wants to pair: " + names + ". Close the Pair window on the others");
+        }
+        Link &link = *ready[0].link;
+        Mac there = ready[0].there;
+        uint32_t code;
+        do { std::memcpy(&code, randomBytes(4).data(), 4); } while (code >= 4'294'000'000u);   // (every code as likely)
+        code %= 1'000'000;
+        char digits[16];
+        std::snprintf(digits, sizeof digits, "%03u %03u", code / 1000, code % 1000);
+        if (options.seconds > 0) say(std::string("code ") + digits);   // (only the tests set it)
+        tellThem("Type this code in “Pair a headset…” on " + (ready[0].name.empty() ? "your Mac" : ready[0].name), digits);
+        if (taken(answer(link, 600), "pair") != "go") throw Trouble("Your Mac sent something this app doesn't understand");
+        ++failed;   // (until it turns out right)
+        const std::string both = sha256(mine) + sha256(link.peer);
+        for (int i = 0; i < 20; ++i) {
+            const std::string nonce = randomBytes(32);
+            link.send('J', "{\"commit\":\"" + base64(commitment("headset", i, code, nonce, both)) + "\"}");
+            const std::string theirs = unbase64(taken(answer(link, 15), "commit"));
+            if (theirs.size() != 32) throw Trouble("Your Mac sent something this app doesn't understand");
+            link.send('J', "{\"nonce\":\"" + base64(nonce) + "\"}");
+            const std::string opened = unbase64(taken(answer(link, 15), "nonce"));
+            if (opened.size() != 32 || commitment("mac", i, code, opened, both) != theirs) throw Trouble("That wasn't the code. Here comes a new one");
+        }
+        failed = 0;
+        there.pin = link.peerPin;
+        there.keys = {there.folder};
+        there.own = true;
+        there.save();
+        mac = there;
+        say("grid: paired");
+        tellThem("Paired. Looking for your Mac's windows…");
     }
 
     // Paired by way of Frametop so far: gets a key of this app's own, so that it needs Frametop no more.
@@ -221,7 +249,11 @@ private:
             Mac next = options.mac;
             const std::string mine = certificate(next.folder);
             Link link(options.mac);
-            link.send('J', "{\"version\":1,\"op\":\"enroll\",\"name\":\"" + name() + "\",\"cert\":\"" + base64(mine) + "\"}");
+            json_t *ask = json_pack("{s:i, s:s, s:s, s:s}", "version", 1, "op", "enroll", "name", name().c_str(), "cert", base64(mine).c_str());
+            char *body = json_dumps(ask, JSON_COMPACT);
+            json_decref(ask);
+            link.send('J', body);
+            free(body);
             json_t *j = answer(link, 15);
             next.port = std::to_string(json_integer_value(json_object_get(j, "port")));
             next.pin = taken(j, "pin");
@@ -253,8 +285,12 @@ private:
                 if (!n || p.data.size() < n + 2) continue;
                 SDL_Surface *s = decoded(p.data.data() + 1 + n, p.data.size() - 1 - n);
                 if (!s) continue;
+                const std::string what(p.data.begin() + 1, p.data.begin() + 1 + long(n));
                 std::lock_guard hold(lock);
-                SDL_Surface *&at = fresh[std::string(p.data.begin() + 1, p.data.begin() + 1 + long(n))];
+                // (only of what's listed, or an app's icon, and not without end)
+                const bool icon = what.rfind("icon:", 0) == 0;
+                if (icon ? fresh.size() > 400 : std::none_of(windows.begin(), windows.end(), [&](const Listed &w) { return w.id == what; })) { SDL_DestroySurface(s); continue; }
+                SDL_Surface *&at = fresh[what];
                 SDL_DestroySurface(at);
                 at = s;
                 tell();
@@ -463,6 +499,7 @@ static int pick(const char *self) {
                 x = e.button.x, y = e.button.y;
                 const bool click = dragged <= 14;
                 pressedAt = -1;
+                if (click) feed.again = true;   // (heeded only after pairing failed)
                 std::lock_guard hold(feed.lock);
                 if (click && (within(tab(false), x, y) || within(tab(true), x, y))) {
                     away = within(tab(true), x, y);
@@ -496,9 +533,11 @@ static int pick(const char *self) {
             }
             feed.fresh.clear();
             std::set<std::string> there;
-            for (const Listed &one : feed.windows) there.insert(one.id);
+            for (const Listed &one : feed.windows) there.insert(one.id), there.insert("icon:" + one.app);
+            const bool few = pictures.size() < 600;   // (the Mac sends an icon once, so it's kept for when its app is back)
+            for (const std::string &app : hidden.apps) there.insert("icon:" + app);
             for (auto it = pictures.begin(); it != pictures.end();)
-                if (it->first.rfind("icon:", 0) == 0 || there.count(it->first)) ++it; else { SDL_DestroyTexture(it->second); it = pictures.erase(it); }
+                if (there.count(it->first) || (few && it->first.rfind("icon:", 0) == 0)) ++it; else { SDL_DestroyTexture(it->second); it = pictures.erase(it); }
 
             const std::vector<Listed> shown = cards();
             const int count = int(shown.size()), lines = (count + columns - 1) / columns;

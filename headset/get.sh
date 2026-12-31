@@ -4,6 +4,7 @@
 # To take it off again: flatpak uninstall --user --delete-data io.github.j5892.MacFrames
 # It's for this user only and needs no password. A file in place of the download: sh headset.sh FILE
 set -eu
+version= sum=   # (package.sh fills these in: the release this script belongs to, and what its Flatpak must be)
 main() {
     id=io.github.j5892.MacFrames
     [ "$(uname -m)" = aarch64 ] || { echo "This is for a Steam Frame: run it there, not on another computer."; exit 1; }
@@ -14,7 +15,9 @@ main() {
     if [ -z "$file" ]; then
         file=$work/MacFrames.flatpak
         echo "Downloading MacFrames..."
-        curl -fL --progress-bar -o "$file" https://github.com/J5892/MacFrames/releases/latest/download/MacFrames.flatpak
+        [ -n "$version" ] && [ -n "$sum" ] || { echo "This script isn't from a release. Give it the file: sh get.sh MacFrames.flatpak"; exit 1; }
+        curl -fL --progress-bar -o "$file" "https://github.com/J5892/MacFrames/releases/download/v$version/MacFrames.flatpak"
+        echo "$sum  $file" | sha256sum -c - >/dev/null 2>&1 || { echo "The download isn't the file it should be, so nothing was installed. Try again."; exit 1; }
     fi
     # (what it runs on comes from Flathub: a few hundred MB, unless another app brought it already)
     flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo

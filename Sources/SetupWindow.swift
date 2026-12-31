@@ -85,7 +85,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.layoutSubtreeIfNeeded()
         view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        // (in the common colors: the display's own profile says which display it is)
+        try? (rep.converting(to: .sRGB, renderingIntent: .default) ?? rep).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
     /// One thing to do: what it is, and its button or a check mark.

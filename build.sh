@@ -5,6 +5,10 @@ cd "$(dirname "$0")"
 app="build/MacFrames.app"
 mkdir -p "$app/Contents/MacOS"
 . ./flags.sh
+# The tests' own build takes options that the real one must not have (see main.swift).
+tests="build/tests/MacFrames.app"
+mkdir -p "$tests/Contents/MacOS"
+swiftc "${flags[@]}" -D TESTS Sources/*.swift -o "$tests/Contents/MacOS/macframes" &
 swiftc "${flags[@]}" Sources/*.swift -o "$app/Contents/MacOS/macframes"
 swiftc "${flags[@]}" tests/decode.swift -o build/decode &
 swiftc "${flags[@]}" tests/target.swift -o build/target &
@@ -21,8 +25,10 @@ cp LICENSE "$app/Contents/Resources/"
 # certificate.sh makes, else for this exact build only.
 apple=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
 own=$(security find-identity -p codesigning | sed -n 's/.* \([0-9A-F]\{40\}\) "MacFrames".*/\1/p' | head -1)
+wait
+cp Info.plist "$tests/Contents/Info.plist"; cp -R "$app/Contents/Resources" "$tests/Contents/"
 if [ -n "$apple" ]; then codesign --force --options runtime --timestamp --sign "$apple" "$app"
 elif [ -n "$own" ]; then codesign --force --options runtime --timestamp=none --sign "$own" "$app"
 else codesign --force --options runtime --sign - "$app"; fi
-wait
+codesign --force --options runtime --timestamp=none --sign "${apple:-${own:--}}" "$tests"
 echo "$app"

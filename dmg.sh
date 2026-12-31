@@ -7,7 +7,7 @@ swiftc "${flags[@]}" -suppress-warnings -parse-as-library art/layout.swift -o bu
 clang -Wno-deprecated-declarations -framework CoreServices art/alias.c -o build/alias
 rm -rf build/disk build/MacFrames.dmg; mkdir -p build/disk/.background
 # (Finder's note of the background has the image's own path in it: a short one, that names no one)
-work=$(mktemp -d /tmp/macframes.XXXX) at=
+work=$(mktemp -d /tmp/macframes.XXXXXXXX) at=
 trap '[ -z "$at" ] || hdiutil detach -quiet "$at" 2>/dev/null || true; rm -f "$work/disk.dmg"; rmdir "$work"/* "$work" 2>/dev/null || true' EXIT
 ditto build/MacFrames.app build/disk/MacFrames.app
 ln -s /Applications build/disk/Applications

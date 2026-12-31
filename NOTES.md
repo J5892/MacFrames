@@ -1,6 +1,12 @@
 Mac app windows as separate panels in a Steam Frame.
 
-New in the headset: point at a window in the grid and choose **Hide app** to leave that app out. The new **Hidden** tab brings it back. Get this by installing the headset app again; the Mac app is unchanged since 0.4.8.
+This version makes pairing and connections safer. Update both the Mac app and the headset app; a headset that's paired stays paired.
+
+- A pairing code is tried with one headset, once. Before, several that waited at the same moment shared a try, which made the code easier to guess.
+- The headset stops if more than one Mac wants to pair, says which Mac it is, and waits for a click after three wrong codes.
+- A paired headset can't add another one. A pairing that came by way of Frametop ends when the headset is taken out of Sunshine.
+- Other programs on the Mac can't start MacFrames with keys of their own, or connect to it.
+- `headset.sh` checks the file it downloads.
 
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 

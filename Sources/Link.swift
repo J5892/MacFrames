@@ -34,6 +34,7 @@ final class Link {
         set(SOL_SOCKET, SO_KEEPALIVE, 1)  // a headset that vanished while its panel was hidden
         set(IPPROTO_TCP, TCP_KEEPALIVE, 30); set(IPPROTO_TCP, TCP_KEEPINTVL, 10); set(IPPROTO_TCP, TCP_KEEPCNT, 3)
 
+        let ciphers = [TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384].map { SSLCipherSuite($0) }
         for status in [
             SSLSetIOFuncs(context, { ref, data, length in Unmanaged<Link>.fromOpaque(ref).takeUnretainedValue().readSocket(data, length) },
                           { ref, data, length in
@@ -42,6 +43,8 @@ final class Link {
                           }),
             SSLSetConnection(context, Unmanaged.passUnretained(self).toOpaque()),
             SSLSetProtocolVersionMin(context, .tlsProtocol12),
+            // Only those with a new key for each connection: one that leaks later opens nothing from before.
+            SSLSetEnabledCiphers(context, ciphers, ciphers.count),
             SSLSetCertificate(context, [identity] as CFArray),
             SSLSetClientSideAuthenticate(context, .alwaysAuthenticate),
             SSLSetSessionOption(context, .breakOnClientAuth, true),  // we judge the certificate: it's self-signed
@@ -169,7 +172,7 @@ final class Link {
 final class Listener {
     private let source: DispatchSourceRead
 
-    init(port: UInt16, address: String?, onConnection: @escaping (Int32) -> Void) throws {
+    init(port: UInt16, address: String?, onConnection: @escaping (Int32, Data) -> Void) throws {
         let fd = socket(address == nil ? AF_INET6 : AF_INET, SOCK_STREAM, 0)
         var on: Int32 = 1, off: Int32 = 0
         let size = socklen_t(MemoryLayout<Int32>.size)
@@ -194,11 +197,41 @@ final class Listener {
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
         source.setEventHandler {
-            while case let connection = accept(fd, nil, nil), connection >= 0 { onConnection(connection) }
+            while case let connection = accept(fd, nil, nil), connection >= 0 {
+                let from = Listener.address(connection, getpeername)
+                #if !TESTS
+                // Nothing on this Mac has a reason to connect: it would be after this app's permissions.
+                guard !from.isEmpty, !Listener.isHere(from, connection) else { Darwin.close(connection); continue }
+                #endif
+                onConnection(connection, from)
+            }
         }
         source.setCancelHandler { Darwin.close(fd) }
         source.resume()
     }
 
     func stop() { source.cancel() }
+
+    /// One end's address: 16 bytes, an IPv4 one in its IPv6 form.
+    private static func address(_ fd: Int32, _ end: (Int32, UnsafeMutablePointer<sockaddr>?, UnsafeMutablePointer<socklen_t>?) -> Int32) -> Data {
+        var a = sockaddr_storage(), size = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        guard withUnsafeMutablePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { end(fd, $0, &size) } }) == 0 else { return Data() }
+        return withUnsafePointer(to: &a) { bytes(UnsafeRawPointer($0).assumingMemoryBound(to: sockaddr.self)) }
+    }
+    private static func bytes(_ a: UnsafePointer<sockaddr>) -> Data {
+        switch Int32(a.pointee.sa_family) {
+        case AF_INET: return Data(count: 10) + Data([0xff, 0xff]) + UnsafeRawPointer(a).withMemoryRebound(to: sockaddr_in.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin_addr) { Data($0) } }
+        case AF_INET6: return UnsafeRawPointer(a).withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Data($0) } }
+        default: return Data()
+        }
+    }
+    /// Whether an address is one of this Mac's own.
+    private static func isHere(_ from: Data, _ fd: Int32) -> Bool {
+        if from == address(fd, getsockname) || from == Data(count: 15) + [1] || from.dropFirst(10).prefix(3) == Data([0xff, 0xff, 127]) { return true }
+        var all: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&all) == 0 else { return true }
+        defer { freeifaddrs(all) }
+        func plain(_ a: Data) -> Data { var b = Data(a); if b.count == 16, b[0] == 0xfe, b[1] & 0xc0 == 0x80 { b[2] = 0; b[3] = 0 }; return b }  // (macOS keeps the interface in a local one)
+        return sequence(first: all, next: { $0?.pointee.ifa_next }).contains { $0?.pointee.ifa_addr.map { plain(bytes($0)) == plain(from) } ?? false }
+    }
 }
