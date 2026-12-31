@@ -471,7 +471,7 @@ static int pick(const char *self) {
     };
     // The two switches for the Mac's pointer, left of the tabs.
     static const char *const kSwitches[2] = {"3D pointer", "Follow my eyes"};
-    static const char *const kNotes[2][2] = {{"Move your Mac's mouse past a window's edge", "to go on in the panel next to it."},
+    static const char *const kNotes[2][2] = {{"Move your Mac's mouse past a window's edge", "and into the panel next to it."},
                                              {"Look at another panel, then move your Mac's", "mouse: the pointer jumps there."}};
     auto lever = [&](int i) -> SDL_FRect {
         const float b = wide(kSwitches[1], 18) + 62, a = wide(kSwitches[0], 18) + 62, end = tab(false).x - 24;

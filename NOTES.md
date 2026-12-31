@@ -2,7 +2,7 @@ Mac app windows as separate panels in a Steam Frame.
 
 New, both off until you switch them on at the top of the grid. Update both the Mac app and the headset app.
 
-- **3D pointer:** move your Mac's mouse past a window's edge and the pointer goes on in the panel next to it, even if that window is on another display or desktop.
+- **3D pointer:** move your Mac's mouse past a window's edge and into the panel next to it, even if that window is on another display or desktop.
 - **Follow my eyes:** look at another panel, move the mouse, and the pointer is there. Where you look goes to your Mac only and isn't kept.
 - The pointer only shows in the panel it's in, not in the windows behind it too.
 - The Flatpak is signed now.

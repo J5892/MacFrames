@@ -18,7 +18,7 @@ Pick a window from a grid of live previews, put it where you like, and click, sc
 - **Separate windows**, as many as you like, not one big picture of your screen.
 - **Straight from your Mac to the headset**, over your own network. No account and no server in between.
 - **Quick.** Up to 60 pictures a second, encoded and decoded by hardware.
-- **One pointer for all panels.** Move your Mac's mouse past a window's edge and it goes on in the panel next to it, even if that window is on another display or desktop.
+- **One pointer for all panels.** Move your Mac's mouse past a window's edge and into the panel next to it, even if that window is on another display or desktop.
 - **Look to point.** Look at another panel, move the mouse, and the pointer is there.
 - **Paired once**, with a six-digit code. After that they find each other.
 
