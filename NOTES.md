@@ -1,10 +1,9 @@
 Mac app windows as separate panels in a Steam Frame.
 
-Update both apps for this one.
+Updating is now a click. Install this version the old way, on both sides, and it's the last time you have to.
 
-- **Close all**, at the top of the grid, closes every panel in the headset. The windows stay open on the Mac.
-- **Close all panels** in the Mac app's menu does the same from the Mac.
-- The headset app also builds with OpenSSL 4 now, for anyone who builds it on a newer Linux.
+- **On the Mac**, the menu says when there's a new version and installs it. It can also do that by itself while nothing is open in the headset. It asks GitHub once a day, which you can switch off.
+- **In the headset**, an **Update** button shows up at the top of the grid. The first time, SteamOS asks if MacFrames may update itself.
 
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 

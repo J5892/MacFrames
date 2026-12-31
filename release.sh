@@ -28,5 +28,7 @@ fi
 there=$(gh release view "$tag" --json assets --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort)
 here=$(cd build/release && shasum -a 256 "${files[@]##*/}" | sort)
 [ "$there" = "$here" ] || { echo "GitHub's files differ from these, so $tag stays a draft:"; echo "$there"; exit 1; }
+# (first where the headset app updates from: its button shows as soon as the release is out)
+./site.sh
 gh release edit "$tag" --draft=false --latest >/dev/null
 echo "$tag is out: $(gh release view "$tag" --json url --jq .url)"

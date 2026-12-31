@@ -1,6 +1,9 @@
 // MacFrames: this Mac's app windows as panels in a Steam Frame.
 import AppKit
 
+if CommandLine.arguments.count >= 4, CommandLine.arguments[1] == "--take-over", let pid = Int32(CommandLine.arguments[3]) {
+    Updates.takeOver(CommandLine.arguments[2], from: pid, open: CommandLine.arguments.count < 5)
+}
 if getppid() == 1 {  // opened as an app: its log goes to a file
     let folder = NSHomeDirectory() + "/Library/Logs/MacFrames"
     try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -38,6 +41,16 @@ while let a = arguments.popFirst() {
         if arguments.popFirst() == "asked" { setup.pretendAsked() }
         setup.picture(to: path)
         exit(0)
+    case "--update":   // for the tests: from this address instead of GitHub's, and without opening it
+        guard let feed = arguments.popFirst().flatMap(URL.init) else { exit(2) }
+        Updates.feed = feed; Updates.opens = false
+        _ = NSApplication.shared
+        Task { @MainActor in
+            try? await Updates.look()
+            if let found = Updates.found { await Updates.install(found, asked: false, sure: true) }
+            print("not updated"); exit(1)
+        }
+        NSApp.run()
     case "--windows":
         for (w, minimized) in WindowInfo.shareable() { print(w.uuid, w.app, "\(Int(w.frame.width))x\(Int(w.frame.height))", w.onScreen ? "" : minimized ? "minimized" : "elsewhere", w.title) }
         exit(0)
@@ -74,6 +87,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.start()
         Pointer.shared.onChange = { [server] in server.sessions.forEach { $0.pointerChanged(Pointer.shared.state) } }
         if !headless { Pointer.shared.remember(); Pointer.shared.shortcuts() }
+        if !headless { Updates.start(idle: { [server] in server.sessions.isEmpty && !NSApp.windows.contains { $0.isVisible && $0.canBecomeKey } }) }
         if !headless, !SetupWindow.done || !UserDefaults.standard.bool(forKey: "welcomed") {
             UserDefaults.standard.set(true, forKey: "welcomed")
             setup.show()
@@ -173,6 +187,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(!server.problem.isEmpty ? server.problem : streams > 0 ? "\(streams) window\(streams == 1 ? "" : "s") in the headset"
             : server.paired == 0 ? "Pair a headset first" : "Ready for the headset")
         if streams > 0 { add("Close all panels", #selector(closePanels)) }
+        if Updates.busy { add("Updating…") } else if let new = Updates.found { add("Update to \(new.version)…", #selector(update)) }
         menu.addItem(.separator())
         add(SetupWindow.done ? "Setup…" : "Finish setting up…", #selector(showSetup))
         add("Pair a headset…", #selector(pair))
@@ -189,11 +204,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if server.options.pattern || NSEvent.modifierFlags.contains(.option) { add("Offer a test picture", #selector(togglePattern), on: server.options.pattern) }
         menu.addItem(.separator())
         add("Open at login", #selector(toggleLogin), on: Login.on)
+        add("Look for updates now", #selector(lookForUpdates))
+        add("Look for updates once a day", #selector(toggleDaily), on: Updates.daily)
+        add("Update when nothing is open in the headset", #selector(toggleAlone), on: Updates.alone)
         add("About MacFrames", #selector(about))
         add("Quit MacFrames", #selector(quit))
     }
 
     @objc func showSetup() { setup.show() }
+    @objc func update() { Task { @MainActor in await Updates.offer() } }
+    @objc func lookForUpdates() { Task { @MainActor in await Updates.lookNow() } }
+    @objc func toggleDaily() { Updates.daily.toggle() }
+    @objc func toggleAlone() { Updates.alone.toggle() }
     @objc func closePanels() { server.closePanels() }
     @objc func toggleAcross() { Pointer.shared.across.toggle() }
     @objc func toggleGaze() { Pointer.shared.follows.toggle() }

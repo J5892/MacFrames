@@ -3,7 +3,7 @@
 # The secret key to sign it with comes in on stdin (nothing: it isn't signed).
 # It uses SteamOS's own compiler and libraries. SteamOS's are no newer than the Flatpak runtime's.
 set -euo pipefail
-id=io.github.j5892.MacFrames
+id=${ID:-io.github.j5892.MacFrames}   # (another one, and another place for updates, only for tests/update-headset.sh)
 version=$1 day=$2
 umask 077
 export GNUPGHOME=$(mktemp -d "$XDG_RUNTIME_DIR/macframes-key.XXXXXXXX")   # (in memory)
@@ -18,7 +18,7 @@ if [ -n "$key" ]; then
     gpg --batch --yes --dearmor -o source/flatpak-key.gpg source/flatpak-key.asc
 fi
 umask 022
-bash source/build.sh
+bash source/build.sh "$version"
 share=app/files/share
 mkdir -p app/files/bin app/files/lib $share/applications $share/metainfo $share/licenses/$id $share/icons/hicolor/256x256/apps
 install -m 755 -s source/macframes app/files/bin/macframes-app
@@ -69,5 +69,8 @@ flatpak build-finish app --command=macframes --share=network --share=ipc --socke
     --filesystem=xdg-run/gamescope-0 --filesystem='~/.config/macframes:create' --filesystem='~/.local/share/frametop-stream:ro' \
     --device=shm --filesystem=/opt/steamvr:ro --env=VR_OVERRIDE=/opt/steamvr --env=MESA_LOADER_DRIVER_OVERRIDE=zink
 flatpak build-export "${sign[@]}" repo app stable
-flatpak build-bundle repo MacFrames.flatpak $id stable "${public[@]}" --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+# (where it updates itself from: update.h, and site.sh, which puts repo/ there)
+flatpak build-update-repo "${sign[@]}" --title=MacFrames --default-branch=stable repo
+tar cf repo.tar repo
+flatpak build-bundle repo MacFrames.flatpak $id stable "${public[@]}" --repo-url="${UPDATES:-https://j5892.github.io/MacFrames/repo/}" --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 ls -l MacFrames.flatpak

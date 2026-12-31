@@ -289,6 +289,7 @@ final class Session {
         let shareable = options.only ? [] : WindowInfo.shareable()
         var message: [String: Any] = ["version": 1, "windows": described(shareable)]
         if pointer { message["pointer"] = DispatchQueue.main.sync { Pointer.shared.state } }
+        if pointer { message["app"] = DispatchQueue.main.sync { ["version": Updates.current, "newest": Updates.newest] } }   // (the headset app sees by it whether there's a newer one of itself)
         if !options.only, !CGPreflightScreenCaptureAccess() { message["note"] = "For pictures, allow Screen Recording in MacFrames' menu on the Mac" }
         let list = (try? JSONSerialization.data(withJSONObject: message, options: .sortedKeys)) ?? Data()
         if list != listed { listed = list; link.send(Wire.packet("J", list)) }

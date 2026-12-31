@@ -15,7 +15,7 @@ The Flatpak is signed with a key that `headset/flatpak-key.sh steamos@ADDRESS` m
 
 `art/draw.sh` draws the icons again.
 
-`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`, and `./release.sh` publishes it with the notes in `NOTES.md`. That needs GitHub's `gh`, signed in.
+`./package.sh steamos@ADDRESS` makes everything a release has, in `build/release`, and `./release.sh` publishes it with the notes in `NOTES.md`. It also runs `./site.sh`, which puts the headset app where the installed ones update from (the `gh-pages` branch). An update that asks for more permissions than the version before can't be done from the grid: say in the notes that it needs the install line. That needs GitHub's `gh`, signed in.
 
 ## Tests
 
@@ -26,6 +26,7 @@ GitHub builds both apps and runs `build/room`, `pair.js` and `run.js` for every 
 - `node tests/run.js`: the protocol, Sunshine's pairing, the picture and a slow link, with a made-up window.
 - `node tests/pair.js`: this app's own pairing, from the headset's side.
 - `build/room`: which panel is next to which, and which one is looked at, with made-up panels.
+- `tests/update.sh` and `tests/update-headset.sh steamos@ADDRESS`: each app replaces an older made-up version of itself, and with nothing it shouldn't. They need the certificate, and the key for the Flatpak.
 - `tests/vr.sh --flatpak steamos@ADDRESS`: whether the installed Flatpak can talk to SteamVR.
 - `tests/headset.sh` and `tests/pairing.sh`: the headset app, out of sight on the headset, with made-up keys, windows and pictures. They need `./build.sh`, and `headset/install.sh --files` or, with `--flatpak`, the Flatpak installed there.
 - `node tests/real.js picture`, `node tests/real.js bubble` and `node tests/real.js input`: a real window and the tests' build of the app, `build/tests/MacFrames.app`. It has the installed app's permissions if both are signed with the same certificate. `picture` brings the test window to the front for a moment, `bubble` doesn't, and `input` takes the pointer and keyboard for half a minute.

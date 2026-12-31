@@ -650,6 +650,7 @@ static int show() {
     return 0;
 }
 
+#include "update.h"
 #include "grid.h"
 
 // SteamVR's window compositor, gamescope, gives every window a 16:9 panel and fills what the window

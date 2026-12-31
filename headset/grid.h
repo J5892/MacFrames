@@ -113,12 +113,14 @@ public:
     std::atomic<bool> hurry{false};
     std::atomic<bool> again{false};               // someone wants another try at pairing
     bool pointer = false, across = false, gaze = false;   // whether the Mac's pointer can go by the panels, and does (with the lock)
+    std::string newest;                                   // the newest version of this app there is (with the lock)
     std::vector<std::string> orders;                      // for the Mac (with the lock)
+
+    const Uint32 event;
 
     Feed(Uint32 event, int width, int height) : event(event), width(width), height(height) { std::thread([this] { run(); }).detach(); }
 
 private:
-    const Uint32 event;
     const int width, height;
     int failed = 0;       // codes that turned out wrong
     bool plain = false;   // a Mac app from before the grid: only its list
@@ -304,6 +306,7 @@ private:
                 std::lock_guard hold(lock);
                 pointer = true, across = json_is_true(json_object_get(p, "across")), gaze = json_is_true(json_object_get(p, "gaze"));
             }
+            if (json_t *a = json_object_get(j, "app"); json_is_object(a)) { std::lock_guard hold(lock); newest = text(a, "newest"); }
             const bool round = json_is_true(json_object_get(j, "round")), all = json_is_array(json_object_get(j, "windows"));
             auto found = listed(j);
             json_decref(j);
@@ -480,6 +483,10 @@ static int pick(const char *self) {
     // Beside the count, while there are panels (with the lock held). Without room for it, it isn't there.
     static const char *const kClose = "Close all";
     SDL_FRect closer{};
+    // And beside that, when there's a newer version.
+    Update &update = *new Update;
+    SDL_FRect updater{};
+    const auto stale = [&] { return Update::possible() && Update::newer(feed.newest); };   // (with the lock held)
     float scroll = 0, x = -1, y = -1, pressedX = 0, pressedAt = -1, dragged = 0, from = 0;
     const double began = now();
     auto at = [&](float px, float py) -> int {   // which card is there
@@ -526,6 +533,11 @@ static int pick(const char *self) {
                     on = !on;
                     feed.orders.push_back(std::string("pointer ") + (i ? "gaze " : "across ") + (on ? "1" : "0"));
                     feed.hurry = true;
+                    break;
+                }
+                if (click && within(updater, x, y)) {
+                    say("grid: updates to " + feed.newest);
+                    update.start([event = feed.event] { SDL_Event e{}; e.type = event; SDL_PushEvent(&e); });
                     break;
                 }
                 if (click && within(closer, x, y)) {
@@ -625,13 +637,21 @@ static int pick(const char *self) {
             const std::string line = some ? !feed.trouble.empty() ? feed.trouble : !feed.note.empty() ? feed.note : away ? "Apps you don't want to see here" : std::to_string(count) + " open" + (panels ? " · " + std::to_string(panels) + (panels == 1 ? " panel" : " panels") : "") : "";
             const bool tabs = some || (!hidden.apps.empty() && feed.code.empty());
             const bool levers = tabs && feed.pointer && lever(0).x > title + 90;
-            const float room = (levers ? lever(0).x - 16 : tabs ? tab(false).x - 16 : float(w) - kSide) - title, broad = wide(kClose, 18) + 32;
+            const bool renews = stale() || update.state != Update::Idle;
+            const std::string renew = update.state == Update::Running ? "Updating… " + std::to_string(update.percent) + "%" : update.state == Update::Done ? "Updated" : "Update";
+            const float updates = renews ? wide(renew, 18) + 32 : 0;
+            const float room = (levers ? lever(0).x - 16 : tabs ? tab(false).x - 16 : float(w) - kSide) - title - (renews ? updates + 10 : 0), broad = wide(kClose, 18) + 32;
             const bool closes = some && !away && panels && room > broad;
             const float said = write(line, 20, false, kGrey, title, 36, closes ? room - broad - 14 : room);
             closer = closes ? SDL_FRect{title + (said > 0 ? said + 14 : 0), 30, broad, 38} : SDL_FRect{};
             if (closes) {
                 box(closer, within(closer, x, y) ? kAccent : kPill, 14);
                 write(kClose, 18, true, kWhite, closer.x + 16, closer.y + 7, closer.w);
+            }
+            updater = renews ? SDL_FRect{closes ? closer.x + closer.w + 10 : title + (said > 0 ? said + 14 : 0), 30, updates, 38} : SDL_FRect{};
+            if (renews) {
+                box(updater, update.state == Update::Failed || within(updater, x, y) ? kLit : kAccent, 14);
+                write(renew, 18, true, kWhite, updater.x + 16, updater.y + 7, updater.w);
             }
             if (levers) for (int i = 0; i < 2; ++i) {
                 const SDL_FRect at = lever(i);
@@ -640,6 +660,16 @@ static int pick(const char *self) {
                 box({at.x + 10, at.y + 12, 34, 20}, on ? kAccent : kPill, 10);
                 box({at.x + (on ? 26.0f : 12.0f), at.y + 14, 16, 16}, kWhite, 8);
                 write(kSwitches[i], 18, true, on ? kWhite : kGrey, at.x + 52, at.y + 11, at.w);
+            }
+            // What came of the update, or what it's about.
+            if (renews && update.state != Update::Running && (update.state == Update::Failed || within(updater, x, y))) {
+                const bool failed = update.state == Update::Failed;
+                const std::string first = failed ? "Couldn't update: " + update.why() : "MacFrames " + feed.newest + " is out. You have " VERSION ".", second = failed ? "The one-line install at github.com/J5892/MacFrames works too." : "Panels that are open stay open.";
+                const float broad = std::min(std::max(wide(first, 18), wide(second, 18)) + 36, float(w) - 2 * kSide), left = std::min(updater.x, float(w) - kSide - broad);
+                box({left - 1, updater.y + 47, broad + 2, 78}, kAccent, 12);
+                box({left, updater.y + 48, broad, 76}, kCard, 12);
+                write(first, 18, false, kWhite, left + 18, updater.y + 59, broad - 36);
+                write(second, 18, false, kWhite, left + 18, updater.y + 85, broad - 36);
             }
             // What the switch that's pointed at does.
             if (levers) for (int i = 0; i < 2; ++i) if (const SDL_FRect at = lever(i); within(at, x, y)) {
@@ -664,6 +694,11 @@ static int pick(const char *self) {
                 TTF_GetStringSize(font(26), empty.c_str(), 0, &tw, &th);
                 write(empty, 26, false, kGrey, std::max(kSide, (float(w) - float(tw)) / 2), float(h) / 2 - 60, float(w) - 2 * kSide);
             }
+        }
+        if (update.state == Update::Done && open) {
+            std::vector<std::string> again;
+            for (const auto &[name, value] : options.given) again.push_back("--" + name), again.push_back(value);
+            if (Update::reopen(again)) { SDL_Delay(1500); open = false; } else update.state = Update::Idle;
         }
         for (auto it = kept.begin(); it != kept.end();) if (it->second.used) ++it; else { SDL_DestroyTexture(it->second.texture); it = kept.erase(it); }
         if (!options.shot.empty() && now() - began > options.seconds) save(SDL_RenderReadPixels(r, nullptr)), open = false;

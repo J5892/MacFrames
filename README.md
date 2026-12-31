@@ -97,12 +97,13 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 ## Planned
 
 - **The Mac's menu bar**, perhaps as a panel of its own that grows when a menu opens from it.
-- **Automatic updates** for the Mac app and the headset app.
 - **Sound** (low priority).
 
 ## Update or remove
 
-**Update** by installing again, the same way.
+**Update** the Mac app from its menu, and the headset app with the **Update** button at the top of the grid. Both show up when there's a newer version. With **Update when nothing is open in the headset** in the menu, the Mac app does it by itself. Installing again, the same way as the first time, works too, and has to be done once if you have 0.7.0 or older.
+
+To know of new versions, the Mac app asks GitHub once a day. That tells GitHub your address, like opening its page would, and nothing else. You can switch it off in the menu.
 
 **Remove** it from the headset with:
 

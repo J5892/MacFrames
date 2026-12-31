@@ -13,6 +13,7 @@
 - **OpenGL through Vulkan.** The headset app draws with OpenGL ES. The Flatpak sets `MESA_LOADER_DRIVER_OVERRIDE=zink`, so that goes through the Vulkan driver, as everything on SteamOS does. The runtime's own choice, Mesa's freedreno driver (26.2.8), hangs the headset's graphics chip while a game draws.
 - **What the Flatpak may use.** The network, the headset's windows, its own pairing, SteamVR's library and shared memory, and all of the headset's devices: no narrower permission has the video decoder.
 - **Its settings.** On the headset, `~/.config/macframes/mac.conf` has the Mac's `host=`, `port=` and `pin=`.
+- **Updates.** The Mac app reads the newest release from GitHub's API once a day and tells the headset app its number. To update, it downloads the disk image, checks its SHA-256 and that the app in it has the signature this one has (the designated requirement: the same name and developer), and quits. The new version then swaps places with it and opens. The headset app asks Flatpak's portal to update it from the repository on this project's GitHub Pages. Flatpak checks the signature there with the key it got when the app was installed.
 
 ## Limits
 
