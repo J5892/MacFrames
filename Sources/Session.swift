@@ -175,6 +175,11 @@ final class Session {
         if kind == .grid, type == "C" {
             let words = String(decoding: body, as: UTF8.self).split(separator: " ")
             if words == ["again"] { return look() }
+            // "menus {a window's id} 1", for all windows of its app
+            if pointer, words.count == 3, words[0] == "menus", ["0", "1"].contains(words[2]) {
+                if let w = WindowInfo.find(String(words[1])) { Strip.set(w.app, words[2] == "1") }
+                return
+            }
             // "pointer across 1", "pointer gaze 0"
             guard pointer, words.count == 3, words[0] == "pointer", ["across", "gaze"].contains(words[1]), ["0", "1"].contains(words[2]) else { throw WireError("Expected a request") }
             let (across, on) = (words[1] == "across", words[2] == "1")
@@ -270,10 +275,11 @@ final class Session {
     }
 
     private func described(_ shareable: [(window: WindowInfo, minimized: Bool)]) -> [[String: Any]] {
+        let choice = kind == .grid && pointer && AX.allowed
         var windows: [[String: Any]] = shareable.map { w, minimized in
             let size = Wire.streamSize(w.frame.size, scale: options.scale)
             return ["id": w.uuid, "title": w.title.isEmpty ? w.app : w.title, "app": w.app,
-                    "width": size.width, "height": size.height, "minimized": minimized, "elsewhere": !w.onScreen && !minimized]
+                    "width": size.width, "height": size.height, "minimized": minimized, "elsewhere": !w.onScreen && !minimized].merging(choice ? ["menus": Strip.isOn(w.app)] : [:]) { $1 }
         }
         if options.pattern {
             windows.append(["id": PatternSource.uuid, "title": "Test picture", "app": "MacFrames",
@@ -373,9 +379,9 @@ final class Session {
 
     private static let reading = DispatchQueue(label: "menus", qos: .userInitiated)
 
-    /// The menus are on top of the window, or not: a switch on the Mac says so. Only for this project's own headset app.
+    /// The menus are on top of the window, or not, as was chosen in the grid. Only for this project's own headset app.
     private func setStrip() {
-        guard pointer, let window, Strip.on, AX.allowed else { strip = nil; return }
+        guard pointer, let window, Strip.isOn(window.app), AX.allowed else { strip = nil; return }
         guard strip == nil else { return }
         let s = Strip(window.pid) { [weak self] in self?.queue.async { self?.drawStrip() } }
         strip = s; stripReadAt = now()
@@ -391,9 +397,10 @@ final class Session {
     /// What the headset shows of a window of that size.
     private func outer(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: size.height + (strip == nil ? 0 : Strip.height)) }
 
-    /// The switch was used.
+    /// An app's windows were given one, or not any more.
     func stripChanged() {
         queue.async {
+            if self.kind == .grid, !self.ended { return self.look() }
             guard self.kind == .stream, !self.ended, self.window != nil else { return }
             let had = self.strip != nil
             self.setStrip()

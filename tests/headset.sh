@@ -34,6 +34,8 @@ unseen $M $A --port 24531 --window x --seconds 6 --shot $PWD/tall.bmp > tall.txt
 unseen bash -c '$M $A --port 24532 --window x --seconds 6 --shot $PWD/beside.bmp & sleep 3; python3 -I press.py beside; wait' > beside.txt 2>&1 &
 # The grid, with a click on its second window and the pointer left there. (That window's process is the grid's, not ours to wait for.)
 unseen bash -c '$M $A --port 24541 --seconds 7 --shot $PWD/grid.bmp & sleep 3; python3 -I press.py click 680 250; wait' > grid.txt 2>&1 &
+# The button for an app's menus: on for Notes, off for the others. The pointer stays on it.
+unseen bash -c '$M $A --port 24541 --seconds 6 --shot $PWD/menus.bmp & sleep 3; python3 -I press.py click 120 178; wait' > menus.txt 2>&1 &
 # A window, and a grid that's another start of the app: it knows of the window, and leaves the panels' edges as they are when it closes first.
 unseen bash -c '$M $A --port 24531 --window "{00000003-4d57-8000-0000-000000000000}" --seconds 8 --shot $PWD/other.bmp & sleep 2
     $M $A --port 24541 --seconds 3 --shot $PWD/second.bmp; echo "edges: one closed"; wait' > second.txt 2>&1 &
@@ -65,6 +67,7 @@ got=$(uniq <<< "$got" | grep . | tr '\n' ';')
 told=$(for n in 1 2 3 4 5 6 7 8; do sed -n "s/^$n: size //p" "$work/replay" | tr '\n' ';'; echo; done)
 all=$(for s in $sizes; do printf '%s;' "${s/x/ }"; done)
 grep -qxF "$all" <<< "$told" && echo "ok    the Mac is told of each new size" || { echo "FAIL  the Mac isn't told of each new size:" $told; bad=1; }
+grep -q "^grid: menus {00000000-4d57-8000-0000-000000000000} 1$" "$work/grid" && echo "ok    an app's menus can be asked for" || { echo "FAIL  the button for the menus"; bad=1; }
 grep -q "^grid: again" "$work/grid" && echo "ok    the grid asks again" || { echo "FAIL  the grid didn't ask again"; bad=1; }
 grep -q '"window":"{00000001-' "$work/grid" && echo "ok    a click opens its window" || { echo "FAIL  the click opened nothing"; bad=1; }
 ssh "$headset" "cat $there/hiding.txt" > "$out/hiding.log"

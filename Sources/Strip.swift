@@ -11,10 +11,21 @@ struct Placed { var window: WindowInfo, place: CGRect }
 
 final class Strip {
     static let height = 28.0                             // in points
-    static var on: Bool {
-        get { UserDefaults.standard.object(forKey: "menusOnWindows") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "menusOnWindows") }
+    /// The apps whose windows have one: chosen in the headset's grid. Kept for the next time, but not by the tests,
+    /// which share the real app's settings. From any queue.
+    private static let choice = NSLock()
+    private static var chosen: Set<String> = [], kept = false
+    static func remember() { choice.withLock { chosen = Set(UserDefaults.standard.stringArray(forKey: "menusOnWindows") ?? []); kept = true } }
+    static func isOn(_ app: String) -> Bool { choice.withLock { chosen.contains(app) } }
+    static func set(_ app: String, _ on: Bool) {
+        choice.withLock {
+            if on { chosen.insert(app) } else { chosen.remove(app) }
+            if kept { UserDefaults.standard.set(chosen.sorted(), forKey: "menusOnWindows") }
+        }
+        log("menus: \(on ? "on top of" : "not on") the windows of \(app)")
+        DispatchQueue.main.async { changed() }
     }
+    static var changed: () -> Void = {}                  // on the main queue
     enum Part: Equatable { case menu(Int), icon(CGWindowID) }
     enum Hit { case part(Part), empty, open(CGPoint), outside }   // open: in an open menu, and where that is on the Mac
 

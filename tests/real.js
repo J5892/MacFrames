@@ -77,7 +77,11 @@ const main = async () => {
     await check('closing it says so', async () => { tell('quit'); const v = await c.collect(1500); assert.match(v.filter(p => p.type === 'J').map(p => json(p).error).join(), /closed/) })
   }
   async function menus() {   // the strip with the app's menus, for this project's own headset app
-    const b = await open(), v = []; let m
+    const b = await open(), v = [], g = await open(); let m
+    const listed = async () => (await g.collect(900)).filter(p => p.type === 'J').map(json).filter(j => j.windows).at(-1)?.windows.find(w => w.id === id)
+    await check('the grid says that its menus are off, and can put them on', async () => {
+      g.send('J', { version: 1, op: 'grid', width: 400, height: 250, pointer: 1 }); assert.equal((await listed()).menus, false); await g.collect(1500); g.send('C', `menus ${id} 1`); assert.equal((await listed())?.menus, true)
+    })
     await check('its menus are in a strip on top of the window', async () => {
       b.send('J', { version: 1, window: id, width: 1280, height: 720, fps: 60, bitrate: 30000, pointer: 1 }); v.push(...await b.collect(3500)); m = json(v.find(p => p.type === 'J')); assert(!m.error, m.error)
       assert.deepEqual([m.width, m.height], [meta.width, meta.height + 28]); fs.writeFileSync(`${dir}/menus.hevc`, Buffer.concat(v.filter(p => p.type === 'V').map(p => p.data)))
@@ -85,7 +89,10 @@ const main = async () => {
       const [strip, red, green, blue] = out.split('\n').filter(l => l.startsWith('part')).map(l => l.split(' ').slice(1).map(Number))
       assert(Math.max(...strip) < 70 && strip[2] > 25, 'the strip is ' + strip); assert(red[0] > 200 && green[1] > 200 && blue[2] > 200, 'the window is ' + [red, green, blue].join(' | ')); return `${m.width}x${m.height}`
     })
-    b.close()
+    await check('and off again while it is shown', async () => {
+      await g.collect(1500); b.packets.length = 0; g.send('C', `menus ${id} 0`); const j = (await b.collect(1500)).filter(p => p.type === 'J').map(json).find(j => j.width); assert(j, 'no new size'); assert.deepEqual([j.width, j.height], [meta.width, meta.height])
+    })
+    b.close(); g.close()
   }
   async function bubble() {
     const v = []

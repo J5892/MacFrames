@@ -12,7 +12,7 @@ if (demo) apps.splice(0, apps.length, ...demo.map(([app, title, file]) => { cons
 const packet = (type, body) => { const h = Buffer.alloc(5); h.write(type); h.writeUInt32BE(body.length, 1); return Buffer.concat([h, body]) }
 const named = (name, data) => packet('P', Buffer.concat([Buffer.from([Buffer.byteLength(name)]), Buffer.from(name), data]))
 const id = i => `{0000000${i.toString(16)}-4d57-8000-0000-000000000000}`
-const windows = apps.map(([app, title, shape], i) => ({ id: id(i), app, title: title || app, width: 1200, height: Math.round(1200 / shape / 2) * 2, minimized: !demo && i === 7, elsewhere: !demo && i === 8 }))
+const windows = apps.map(([app, title, shape], i) => ({ id: id(i), app, title: title || app, width: 1200, height: Math.round(1200 / shape / 2) * 2, minimized: !demo && i === 7, elsewhere: !demo && i === 8, menus: app === 'Notes' }))
 const pictures = apps.map(([app, , shape], i) => {
   if (!demo && (i === 7 || i === 8)) return null
   const [w, h] = shape > 5 / 3 ? [396, Math.round(396 / shape)] : [Math.round(237 * shape), 237], out = `${dir}/shot-${i}.jpg`

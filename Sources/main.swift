@@ -86,7 +86,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         log("started: Screen Recording \(CGPreflightScreenCaptureAccess() ? "allowed" : "not allowed"), \(Permission.inputName) \(AX.allowed ? "allowed" : "not allowed")")
         server.start()
         Pointer.shared.onChange = { [server] in server.sessions.forEach { $0.pointerChanged(Pointer.shared.state) } }
-        if !headless { Pointer.shared.remember(); Pointer.shared.shortcuts() }
+        Strip.changed = { [server] in server.sessions.forEach { $0.stripChanged() } }
+        if !headless { Strip.remember(); Pointer.shared.remember(); Pointer.shared.shortcuts() }
         if !headless { Updates.start(idle: { [server] in server.sessions.isEmpty && !NSApp.windows.contains { $0.isVisible && $0.canBecomeKey } }) }
         if !headless, !SetupWindow.done || !UserDefaults.standard.bool(forKey: "welcomed") {
             UserDefaults.standard.set(true, forKey: "welcomed")
@@ -196,7 +197,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.items.last?.representedObject = headset.cert
         }
         menu.addItem(.separator())
-        add("Menus on top of each window", #selector(toggleMenus), on: Strip.on)
         add("Move the pointer between panels", #selector(toggleAcross), on: Pointer.shared.across)
         menu.items.last?.keyEquivalent = "p"; menu.items.last?.keyEquivalentModifierMask = [.control, .option, .command]
         add("Move the pointer to the panel I look at", #selector(toggleGaze), on: Pointer.shared.follows)
@@ -218,7 +218,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleDaily() { Updates.daily.toggle() }
     @objc func toggleAlone() { Updates.alone.toggle() }
     @objc func closePanels() { server.closePanels() }
-    @objc func toggleMenus() { Strip.on.toggle(); server.sessions.forEach { $0.stripChanged() } }
     @objc func toggleAcross() { Pointer.shared.across.toggle() }
     @objc func toggleGaze() { Pointer.shared.follows.toggle() }
     @objc func toggleLogin() { Login.toggle() }
