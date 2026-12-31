@@ -20,7 +20,7 @@ if ! git diff --cached --quiet; then
     git -c user.name="$name" -c user.email="$mail" commit -q -m "The headset app $(plutil -extract CFBundleShortVersionString raw "$OLDPWD/Info.plist")"
     git push -q origin gh-pages
 fi
-gh api repos/J5892/MacFrames/pages >/dev/null 2>&1 || gh api -X POST repos/J5892/MacFrames/pages -f 'source[branch]=gh-pages' -f 'source[path]=/' >/dev/null
+gh api repos/J5892/MacFrames/pages >/dev/null 2>&1 || gh api -X POST repos/J5892/MacFrames/pages -f 'source[branch]=gh-pages' -f 'source[path]=/' >/dev/null 2>&1 || true   # (GitHub may have done it itself, for a branch of that name)
 for _ in $(seq 60); do
     curl -fsS -m 10 "$site/repo/summary?$RANDOM" 2>/dev/null | cmp -s - repo/summary && { echo "The headset app's updates are at $site/repo/"; exit; }
     sleep 5
