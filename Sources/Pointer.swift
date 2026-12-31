@@ -14,7 +14,7 @@ final class Pointer {
     private(set) var windows: [Int: Window] = [:]        // by the session's number
     private var gaze = Gaze<Int>(), gazeFrom: Int?
     private var monitors: [Any] = []
-    private var inside: Int?                             // the panel whose window the pointer is in
+    private var inside: Int? { didSet { let id = across || follows ? inside.flatMap { windows[$0]?.id } : nil; Self.lock.withLock { Self.holder = id } } }   // the panel whose window the pointer is in
     private var last = CGPoint.zero, moved = 0.0, laser = 0.0, locked = 0.0, push = 0.0
     private var frames: [CGWindowID: CGRect] = [:], framesAt = 0.0, looked = 0.0
     private static let source: CGEventSource? = {
@@ -62,7 +62,9 @@ final class Pointer {
     /// From any queue.
     static var mouseIsBusy: Bool { lock.withLock { now() < busyUntil } }
     private static let lock = NSLock()
-    private static var busyUntil = 0.0
+    private static var busyUntil = 0.0, holder: CGWindowID?
+    /// The window the pointer was brought into, or came into, from any queue. Something on the Mac may cover it.
+    static var window: CGWindowID? { lock.withLock { holder } }
 
     private var panels: [Int: Panel] { windows.compactMapValues(\.panel) }
 

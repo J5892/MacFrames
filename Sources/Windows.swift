@@ -90,6 +90,13 @@ struct WindowInfo {
         }
     }
 
+    /// Whether the pointer, there, is in this window or in one of those over it, and not in something that covers it.
+    func has(_ p: CGPoint, with popups: [WindowInfo], in list: [WindowInfo]) -> Bool {
+        let me = getpid(), menus = 1...Int(CGWindowLevelForKey(.popUpMenuWindow))
+        guard let top = list.first(where: { $0.alpha > 0 && $0.frame.contains(p) && !$0.isBadge && $0.pid != me && ($0.layer == 0 || $0.pid == pid && menus.contains($0.layer)) }) else { return false }
+        return top.id == id || popups.contains { $0.id == top.id }
+    }
+
     /// Whether this ordinary window of the same app goes with that one: a bubble, which has no title,
     /// or a dialog, such as the one to choose a file, which has.
     func isPart(of target: WindowInfo) -> Bool { title.isEmpty || !isBadge && Dialogs.has(self, over: target) }

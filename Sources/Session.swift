@@ -37,7 +37,7 @@ final class Session {
     private var settling: (size: CGSize, since: Double)?
     private var following = false, followedAt = 0.0
     private var ticker: Ticker?
-    private var lastInput = 0.0, lastLook = 0.0
+    private var lastInput = 0.0, lastLook = 0.0, pointer0 = CGPoint.zero
 
     // pacing
     private var latest: CVPixelBuffer?
@@ -465,7 +465,10 @@ final class Session {
             activity = nil
             log("connection \(number): paused while out of sight")
         }
-        if t - lastLook >= (t - lastInput < 3 ? 0.05 : 0.2) { lastLook = t; look(t) }
+        // (sooner while the pointer moves over the window: it has to show there at once)
+        let p = CGEvent(source: nil)?.location ?? .zero, moves = p != pointer0 && window.map { $0.frame.insetBy(dx: -20, dy: -20).contains(p) || $0.frame.contains(pointer0) } ?? false
+        pointer0 = p
+        if t - lastLook >= (t - lastInput < 3 || moves ? 0.05 : 0.2) { lastLook = t; look(t) }
         guard source != nil, let encoder else { return }
         // The last picture again: soon after a change, so that a decoder that holds one back shows it
         // and small text gets sharp, then once a second as a sign of life.
@@ -538,6 +541,9 @@ final class Session {
             following = true; followedAt = t
             let list = window.onScreen ? WindowInfo.all(onScreen: true) : []
             let popups = WindowInfo.popups(over: window, in: list)
+            let p = pointer0, held = Pointer.window
+            // Only off where it's over this window but in another, so that it's there at once wherever it comes.
+            source.cursor(!window.frame.contains(p) || held == window.id || (held == nil && window.has(p, with: popups, in: list)))
             keepDrawing(window, !popups.isEmpty || WindowInfo.covered(window, in: list))
             let mine = sequence
             Task { [weak self] in

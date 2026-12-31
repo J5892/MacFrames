@@ -28,6 +28,7 @@ enum Asking {
 protocol Source: AnyObject {
     func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws
     func follow(_ window: WindowInfo, popups: [WindowInfo]) async
+    func cursor(_ on: Bool)
     func stop()
 }
 
@@ -39,10 +40,10 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     private let queue: DispatchQueue
     private let onImage: (CVPixelBuffer) -> Void
     private let onEnd: (String) -> Void
-    private var stream: SCStream?
+    private var stream: SCStream?, settings: SCStreamConfiguration?
     private var size = (width: 0, height: 0, fps: 60), part = CGSize.zero   // the picture, and the part of the window in it
     // On `queue`: the window's last picture, and what lies over it, front to back.
-    private var base: CVPixelBuffer?, over: [Popup] = [], stopped = false, looks = 0
+    private var base: CVPixelBuffer?, over: [Popup] = [], stopped = false, looks = 0, pointed = true
     private var pool: CVPixelBufferPool?, transfer: VTPixelTransferSession?
     private lazy var drawing = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
@@ -67,7 +68,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         c.sourceRect = CGRect(origin: .zero, size: part)
         let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        self.stream = stream
+        self.stream = stream; settings = c
         try await Asking.about { try await stream.startCapture() }
     }
 
@@ -77,7 +78,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
         c.colorSpaceName = CGColorSpace.sRGB
         c.queueDepth = 6
-        c.showsCursor = true
+        c.showsCursor = true   // (see cursor())
         c.scalesToFit = true
         c.captureResolution = .best      // a Retina window is scaled down from its full pixels
         c.ignoreShadowsSingleWindow = true
@@ -100,7 +101,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
                 queue.async { popup.place = place }
                 next.append(popup)
             } else if let w = windows.first(where: { $0.windowID == p.id }) {
-                let popup = Popup(w, id: p.id, place: place, scale: scale, fps: size.fps, queue: queue) { [weak self] in self?.redraw() }
+                let popup = Popup(w, id: p.id, place: place, scale: scale, fps: size.fps, pointed: queue.sync { pointed }, queue: queue) { [weak self] in self?.redraw() }
                 next.append(popup)
             }
         }
@@ -119,6 +120,16 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
             Task { await popup.start() }
             Task { await popup.fillIn() }
         }
+    }
+
+    /// Whether the Mac's pointer may be drawn into this window. macOS does so for every window under it, those that
+    /// others cover there too. On `queue`.
+    func cursor(_ on: Bool) {
+        guard on != pointed, let stream, let settings, !stopped else { return }
+        pointed = on
+        settings.showsCursor = on
+        Task { await Asking.about { try? await stream.updateConfiguration(settings) } }
+        over.forEach { $0.cursor(on) }
     }
 
     private func redraw() {
@@ -190,9 +201,10 @@ private final class Popup: NSObject, SCStreamOutput {
     private var size: CGSize, scale: Double
     private let filter: SCContentFilter
     private let fps: Int, queue: DispatchQueue, onChange: () -> Void
+    private var pointed: Bool
 
-    init(_ window: SCWindow, id: CGWindowID, place: CGRect, scale: Double, fps: Int, queue: DispatchQueue, onChange: @escaping () -> Void) {
-        self.id = id; self.place = place; size = place.size; self.scale = scale; filter = SCContentFilter(desktopIndependentWindow: window); self.fps = fps; self.queue = queue; self.onChange = onChange
+    init(_ window: SCWindow, id: CGWindowID, place: CGRect, scale: Double, fps: Int, pointed: Bool, queue: DispatchQueue, onChange: @escaping () -> Void) {
+        self.id = id; self.place = place; size = place.size; self.scale = scale; filter = SCContentFilter(desktopIndependentWindow: window); self.fps = fps; self.pointed = pointed; self.queue = queue; self.onChange = onChange
         super.init()
         let stream = SCStream(filter: filter, configuration: config(scale), delegate: nil)
         try? stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -203,6 +215,7 @@ private final class Popup: NSObject, SCStreamOutput {
         let c = WindowCapture.config(max(2, Int((size.width * scale).rounded())), max(2, Int((size.height * scale).rounded())), fps)
         c.pixelFormat = kCVPixelFormatType_32BGRA   // (with what is see-through)
         c.backgroundColor = .clear
+        c.showsCursor = pointed
         return c
     }
 
@@ -236,6 +249,13 @@ private final class Popup: NSObject, SCStreamOutput {
     func resize(to new: CGSize, scale: Double) {
         guard new != size else { return }
         size = new
+        let stream = stream, config = config(scale)
+        Task { await Asking.about { try? await stream?.updateConfiguration(config) } }
+    }
+
+    func cursor(_ on: Bool) {
+        guard on != pointed else { return }
+        pointed = on
         let stream = stream, config = config(scale)
         Task { await Asking.about { try? await stream?.updateConfiguration(config) } }
     }
@@ -293,6 +313,7 @@ final class PatternSource: Source {
     }
 
     func follow(_ window: WindowInfo, popups: [WindowInfo]) async {}
+    func cursor(_ on: Bool) {}
     func stop() { timer?.cancel(); timer = nil }
 
     private func draw(_ w: Int, _ h: Int) {
