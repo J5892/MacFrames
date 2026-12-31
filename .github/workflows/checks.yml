@@ -1,0 +1,30 @@
+# Builds both apps and runs the tests that need no headset, for every push and pull request.
+name: Checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    name: Mac app
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: ./build.sh
+      - run: build/room
+      - run: node tests/pair.js
+      - run: node tests/run.js
+  headset:
+    name: Headset app
+    runs-on: ubuntu-latest
+    container: archlinux:latest   # (SteamOS is made from Arch)
+    timeout-minutes: 20
+    steps:
+      - run: pacman -Syu --noconfirm --needed gcc pkgconf sdl3 sdl3_ttf jansson ffmpeg openssl libglvnd mesa libx11 libdrm libjpeg-turbo git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: headset/build.sh
