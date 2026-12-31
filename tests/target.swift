@@ -41,7 +41,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
     let scroller = NSTextView.scrollableTextView()
     lazy var text = scroller.documentView as! NSTextView
     let choice = NSPopUpButton(frame: NSRect(x: 20, y: 260, width: 200, height: 28), pullsDown: false)
-    var panel: NSPanel?, bubble: NSWindow?, timer: Timer?
+    var panel: NSPanel?, bubble: NSWindow?, files: NSOpenPanel?, timer: Timer?
     func applicationDidFinishLaunching(_: Notification) {
         window.title = "Window panel test"
         let v = window.contentView!
@@ -103,6 +103,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { let b = a.buttons[0], r = b.convert(b.bounds, to: nil), o = a.window.frame, f = self.window.frame
                 say(["event": "sheet", "button": [Double(o.minX + r.midX - f.minX), Double(f.maxY - o.minY - r.midY)]]) }
         case "unsheet": if let a = window.attachedSheet { window.endSheet(a) }
+        case "files":  // to choose one, on the window; "files alone": in front of it; "files done": closed again
+            if w.count > 1, w[1] == "done" { if let p = files { p === window.attachedSheet ? window.endSheet(p) : NSApp.stopModal(); p.orderOut(nil) }; files = nil; break }
+            let p = NSOpenPanel(); files = p
+            p.directoryURL = URL(fileURLWithPath: "/System/Library/Sounds")
+            if w.count > 1 { RunLoop.main.perform { p.runModal() } } else { p.beginSheetModal(for: window) { _ in } }
         case "front": NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         case "where": place()
         case "text": say(["event": "text", "text": text.string, "selected": text.selectedRange().length])

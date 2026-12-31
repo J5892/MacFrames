@@ -86,8 +86,32 @@ struct WindowInfo {
         guard let mine = list.firstIndex(where: { $0.id == target.id }) else { return [] }
         return list[..<mine].filter {
             $0.pid == target.pid && $0.alpha > 0 && $0.frame.intersects(target.frame) && $0.frame.width > 4 && $0.frame.height > 4
-                && ($0.layer > 0 && $0.layer <= Int(CGWindowLevelForKey(.popUpMenuWindow)) || $0.layer == 0 && $0.title.isEmpty)
+                && ($0.layer > 0 && $0.layer <= Int(CGWindowLevelForKey(.popUpMenuWindow)) || $0.layer == 0 && $0.isPart(of: target))
         }
+    }
+
+    /// Whether this ordinary window of the same app goes with that one: a bubble, which has no title,
+    /// or a dialog, such as the one to choose a file, which has.
+    func isPart(of target: WindowInfo) -> Bool { title.isEmpty || Dialogs.has(self, over: target) }
+}
+
+/// Which titled windows are dialogs. Only Accessibility tells, and asking takes a moment, so each
+/// window is asked about until the answer is yes or it has been open for a few seconds.
+private enum Dialogs {
+    private struct Known { var yes = false, first: Double, asked = -1.0 }
+    private static let lock = NSLock()
+    private static var known: [String: Known] = [:]
+
+    static func has(_ w: WindowInfo, over target: WindowInfo) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let t = now(), key = "\(w.pid) \(w.id) \(target.id)"
+        var k = known[key] ?? Known(first: t)
+        if !k.yes, k.asked < 0 || (t - k.asked > 0.3 && k.asked - k.first < 3) {
+            k.yes = AX.isDialog(w.id, over: target.id, pid: w.pid); k.asked = now()
+            if known.count > 500 { known = [:] }
+            known[key] = k
+        }
+        return k.yes
     }
 }
 
@@ -159,6 +183,30 @@ enum AX {
     static func flag(_ element: AXUIElement, _ name: String) -> Bool {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success && (value as? Bool ?? false)
+    }
+
+    private static func text(_ element: AXUIElement, _ name: String) -> String {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value as? String ?? "" : ""
+    }
+
+    /// A sheet of that window (or a sheet of its sheet), or a window of the app that is a dialog or floats
+    /// over its others.
+    static func isDialog(_ id: CGWindowID, over target: CGWindowID, pid: pid_t) -> Bool {
+        let all = windows(pid)
+        if let w = all.first(where: { $0.id == id })?.element {
+            return flag(w, kAXModalAttribute) || [kAXDialogSubrole, kAXSystemDialogSubrole, kAXFloatingWindowSubrole, kAXSystemFloatingWindowSubrole].contains(text(w, kAXSubroleAttribute))
+        }
+        func sheet(of element: AXUIElement, _ deep: Int) -> Bool {
+            var value: CFTypeRef?
+            guard deep < 4, AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success else { return false }
+            return (value as? [AXUIElement] ?? []).contains { e in
+                guard text(e, kAXRoleAttribute) == kAXSheetRole else { return false }
+                var n: CGWindowID = 0
+                return windowOf?(e, &n) == .success && n == id || sheet(of: e, deep + 1)
+            }
+        }
+        return all.first { $0.id == target }.map { sheet(of: $0.element, 0) } ?? false
     }
 
     static func focusedWindow(_ pid: pid_t) -> CGWindowID? {

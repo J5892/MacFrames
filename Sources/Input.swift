@@ -60,7 +60,7 @@ final class Input {
     private func isOnTop(at p: CGPoint) -> Bool {
         guard let top = WindowInfo.all(onScreen: true).first(where: { $0.alpha > 0 && $0.frame.contains(p) && $0.layer >= 0
             && ($0.pid == window.pid || $0.layer == 0) }) else { return false }
-        return top.id == window.id || (top.pid == window.pid && (top.layer > 0 || top.title.isEmpty))
+        return top.id == window.id || (top.pid == window.pid && (top.layer > 0 || top.isPart(of: window)))
     }
 
     /// Brings the window up so that a press lands on it, not on what covers it. False if it didn't

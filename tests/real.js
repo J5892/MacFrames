@@ -95,7 +95,12 @@ const main = async () => {
       assert(open[0] > 60 && open[1] < 20, 'with it ' + open); assert(shut[0] <= 3, 'after it ' + shut); return `${open[0]} in a thousand of the pixels changed, then ${shut[0]}`
     })
     await check('a sheet shows (macOS dims the window under it)', async () => {
-      tell('sheet'); v.push(...await c.collect(1800)); const [open] = changes('sheet').slice(-1); assert(open[0] > 30, 'with it ' + open); tell('unsheet'); await c.collect(800); return `${open[0]} in a thousand`
+      tell('sheet'); v.push(...await c.collect(1800)); const [open] = changes('sheet').slice(-1); assert(open[0] > 30, 'with it ' + open); tell('unsheet'); v.push(...await c.collect(1200)); return `${open[0]} in a thousand`
+    })
+    for (const [name, command] of [['a dialog to choose a file shows, and is gone after', 'files'], ['and one that isn\'t attached to the window', 'files alone']]) await check(name, async () => {
+      tell(command); v.push(...await c.collect(3500)); const [open] = changes(command.replace(' ', '-')).slice(-1); tell('files done'); v.push(...await c.collect(1800)); const [shut] = changes('after').slice(-1)
+      // (the title bar may look active after, or not)
+      assert(open[0] > 60 && open[0] < 900, 'with it ' + open); assert(shut[0] < 45, 'after it ' + shut); return `${open[0]} in a thousand of the pixels changed, then ${shut[0]}`
     })
     await check('it goes on while the window shrinks and grows', async () => {
       const sizes = []
