@@ -1,6 +1,11 @@
 Mac app windows as separate panels in a Steam Frame.
 
-Fixed in the Mac app: a menu, a link's address or a file dialog sometimes didn't show in the headset. And quitting MacFrames waits for macOS to finish with its captures, since macOS's capture service could crash otherwise. The headset app is unchanged since 0.5.0, whose safer pairing needs both apps updated.
+New, both off until you switch them on at the top of the grid. Update both the Mac app and the headset app.
+
+- **3D pointer:** move your Mac's mouse past a window's edge and the pointer goes on in the panel next to it, even if that window is on another display or desktop.
+- **Follow my eyes:** look at another panel, move the mouse, and the pointer is there. Where you look goes to your Mac only and isn't kept.
+- The pointer only shows in the panel it's in, not in the windows behind it too.
+- The Flatpak is signed now.
 
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 

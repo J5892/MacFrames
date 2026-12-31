@@ -9,7 +9,8 @@
 - **Covered windows.** macOS updates a covered window's capture only when something in sight changes. While a window in the headset is covered on the Mac, two faint pixels in a corner of that display change all the time to keep it going.
 - **Menus, bubbles and dialogs.** macOS makes each a window of its own. While one from the same app is over the window, it's captured by itself and drawn onto the window's picture, whose own capture goes on unchanged. (Whether a window with a title is a dialog, such as the one to choose a file, Accessibility tells.) What sticks out past the window's edge is cut off.
 - **Input.** The Mac has one cursor and one keyboard focus, so a click in a panel brings its window to the front on the Mac.
-- **What the Flatpak may use.** The network, the headset's windows, its own pairing, and all of the headset's devices: no narrower permission has the video decoder.
+- **The Mac's pointer among the panels.** While one of its two switches is on, the headset app asks SteamVR (OpenVR, in the background) where each panel is and tells the Mac when that changes. Past a window's edge the Mac moves its pointer to the nearest panel in that direction as your head sees it, at most 50 degrees away; not during a drag or with a menu open. For the gaze, one of the panels sends the line of sight 30 times a second. A look counts after 0.15 seconds, and only moves the pointer when the mouse is moved again after a rest. The window comes forward without the focus where macOS allows it; one on another desktop takes the focus. Nothing of this is written to disk.
+- **What the Flatpak may use.** The network, the headset's windows, its own pairing, SteamVR's library and shared memory, and all of the headset's devices: no narrower permission has the video decoder.
 - **Its settings.** On the headset, `~/.config/macframes/mac.conf` has the Mac's `host=`, `port=` and `pin=`.
 
 ## Limits

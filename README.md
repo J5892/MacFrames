@@ -18,6 +18,8 @@ Pick a window from a grid of live previews, put it where you like, and click, sc
 - **Separate windows**, as many as you like, not one big picture of your screen.
 - **Straight from your Mac to the headset**, over your own network. No account and no server in between.
 - **Quick.** Up to 60 pictures a second, encoded and decoded by hardware.
+- **One pointer for all panels.** Move your Mac's mouse past a window's edge and it goes on in the panel next to it, even if that window is on another display or desktop.
+- **Look to point.** Look at another panel, move the mouse, and the pointer is there.
 - **Paired once**, with a six-digit code. After that they find each other.
 
 ![Four Mac windows around you in the headset: Discord, Visual Studio Code, Chrome and Calculator, each a panel of its own](docs/panels.jpg)
@@ -85,6 +87,7 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 - There's no sound yet, and the Mac's menu bar isn't shown.
 - The Mac has one pointer and one keyboard focus, so clicking in a panel brings that window to the front on the Mac too.
 - A paired headset can see and control every window of your Mac and press any key, so only pair your own. To take that away, choose **Forget** next to its name in the Mac app's menu.
+- The two pointer features are off at first. Switch them on at the top of the grid, in the Mac app's menu, or with Control-Option-Command-P (between panels) and Control-Option-Command-G (where you look). Where you look goes to your Mac only, only while that switch is on, and isn't kept.
 - To keep an app out of the grid, point at one of its windows and choose **Hide app**. The **Hidden** tab brings it back. The Mac still sends its windows, so this is for a tidy grid, not for secrets.
 - For a sharper picture, run `defaults write io.github.j5892.macframes scale 1.5` on the Mac (0.5 to 3), then open the app again.
 - Windows can also be shown in [Frametop](https://github.com/Frametop/frametop), but [it isn't needed](docs/how-it-works.md#with-frametop).
@@ -92,8 +95,6 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 ## Planned
 
 - **The Mac's menu bar**, perhaps as a panel of its own that grows when a menu opens from it.
-- **One pointer across panels**: the Mac's pointer moves from one panel to the next as they're placed in the headset, even if those windows are on different displays on the Mac. With a quick switch for it in the headset, perhaps on each panel.
-- **Look to point**: the pointer goes to the panel you're looking at, with the Frame's eye tracking, if SteamVR lets an app like this one read it.
 - **Automatic updates** for the Mac app and the headset app.
 - **Sound** (low priority).
 
@@ -124,4 +125,4 @@ The protocol and its rules for resizing and hidden panels are from utrack's [KWi
 
 ## License
 
-MIT, see `LICENSE`. The Flatpak also contains [Jansson](https://github.com/akheron/jansson) (MIT). `headset/decoder.h` is based on code from Frametop, also MIT, with its own notice in `headset/LICENSE-frametop`.
+MIT, see `LICENSE`. The Flatpak also contains [Jansson](https://github.com/akheron/jansson) (MIT). `headset/decoder.h` is based on code from Frametop, also MIT, with its own notice in `headset/LICENSE-frametop`. `headset/openvr.h` is Valve's, from the [OpenVR SDK](https://github.com/ValveSoftware/openvr) (BSD, `headset/LICENSE-openvr`).
