@@ -1,10 +1,6 @@
-Mac app windows as separate panels in a Steam Frame. The Mac app is now signed and notarized by Apple, so macOS opens it without a warning. If you're updating, quit MacFrames first, and allow Screen Recording and Accessibility once more after.
+Mac app windows as separate panels in a Steam Frame.
 
-New since 0.4.5:
-- Hovering a link in Chrome no longer shifts the picture or makes it blink.
-- Dialogs, such as the one to choose a file, show over their window.
-
-The headset app is unchanged since 0.4.5.
+New in the headset: point at a window in the grid and choose **Hide app** to leave that app out. The new **Hidden** tab brings it back. Get this by installing the headset app again; the Mac app is unchanged since 0.4.8.
 
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 

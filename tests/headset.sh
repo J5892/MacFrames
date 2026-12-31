@@ -23,7 +23,8 @@ ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:24521:127.0.0.1:24521 -R 127.0.0
 until grep -q ready "$work/grid"; do sleep .2; done; sleep 1.5
 ssh "$headset" "export M='$app'; bash -s" <<'END'
 cd ~/.cache/macframes-test
-export A="--host 127.0.0.1 --keys $PWD --pin $(cat pin)"
+mkdir -p config
+export A="--host 127.0.0.1 --keys $PWD --pin $(cat pin) --config $PWD/config"   # (not your own settings)
 unseen() { gamescope --backend headless -W 1920 -H 1080 -w 1920 -h 1080 -- "$@"; }
 unseen bash -c '$M $A --port 24521 --window "{00000000-4d57-8000-0000-746573747061}" --seconds 11 --shot $PWD/picture.bmp & sleep 3; python3 -I press.py; wait' > picture.txt 2>&1 &
 unseen $M $A --port 24521 --seconds 3 --shot $PWD/list.bmp > list.txt 2>&1 &
@@ -37,6 +38,9 @@ unseen bash -c '$M $A --port 24541 --seconds 7 --shot $PWD/grid.bmp & sleep 3; p
 unseen bash -c '$M $A --port 24531 --window "{00000003-4d57-8000-0000-000000000000}" --seconds 8 --shot $PWD/other.bmp & sleep 2
     $M $A --port 24541 --seconds 3 --shot $PWD/second.bmp; echo "edges: one closed"; wait' > second.txt 2>&1 &
 wait
+# An app is hidden, then the Hidden tab is opened. A later start still leaves the app out, and brings it back from that tab.
+unseen bash -c 'H="$A --config $PWD/hiding"; $M $H --port 24541 --seconds 7 --shot $PWD/hidden.bmp & sleep 3; python3 -I press.py click 90 133; python3 -I press.py click 1280 48; wait; cat hiding/hidden
+    $M $H --port 24541 --seconds 3 --shot $PWD/without.bmp; $M $H --port 24541 --seconds 7 --shot $PWD/back.bmp & sleep 3; python3 -I press.py click 1280 48; python3 -I press.py click 200 250; python3 -I press.py click 1150 48; wait; echo "left: $(cat hiding/hidden)"' > hiding.txt 2>&1
 ffmpeg -v error -y -i second.bmp -vf crop=2:2:250:470 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | head -1 > mark
 grep -a "^edges" second.txt | tr '\n' ';' >> mark
 pkill -f "macframes(-app)? --window [{]0000000[0-9a-f]-4d57-8000-0000-000000000000" || true
@@ -57,6 +61,8 @@ all=$(for s in $sizes; do printf '%s;' "${s/x/ }"; done)
 grep -qxF "$all" <<< "$told" && echo "ok    the Mac is told of each new size" || { echo "FAIL  the Mac isn't told of each new size:" $told; bad=1; }
 grep -q "^grid: again" "$work/grid" && echo "ok    the grid asks again" || { echo "FAIL  the grid didn't ask again"; bad=1; }
 grep -q '"window":"{00000001-' "$work/grid" && echo "ok    a click opens its window" || { echo "FAIL  the click opened nothing"; bad=1; }
+ssh "$headset" "cat $there/hiding.txt" > "$out/hiding.log"
+[ "$(grep -E "^(grid: (hides|shows)|Calculator|left:)" "$out/hiding.log" | tr '\n' ';')" = "grid: hides Calculator;Calculator;grid: shows Calculator;left: ;" ] && echo "ok    an app can be hidden, and shown again later" || { echo "FAIL  hiding an app"; cat "$out/hiding.log"; bad=1; }
 ssh "$headset" "cat $there/mark" > "$out/mark"
 read -r r g b _ < "$out/mark"; [ "$g" -gt $((r + 40)) ] && echo "ok    a later start knows which windows are open" || { echo "FAIL  a later start doesn't know which windows are open"; bad=1; }
 grep -q "^edges: clear;edges: clear;edges: one closed;edges: black again;$" "$out/mark" && echo "ok    the panels' edges are clear until the last one closes" || { echo "FAIL  the panels' edges"; cat "$out/mark"; bad=1; }

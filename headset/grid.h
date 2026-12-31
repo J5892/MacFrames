@@ -287,6 +287,28 @@ private:
     }
 };
 
+// The apps whose windows the grid leaves out: a name a line, in this headset's own settings.
+struct Hidden {
+    std::set<std::string> apps;
+    const std::string file = options.mac.folder + "/hidden";
+
+    Hidden() { read(); }
+    void read() {
+        apps.clear();
+        std::ifstream in(file);
+        for (std::string line; std::getline(in, line);) if (!line.empty()) apps.insert(line);
+    }
+    void set(const std::string &app, bool hide) {
+        read();   // (another grid may have changed it)
+        if (hide) apps.insert(app); else apps.erase(app);
+        mkdir(options.mac.folder.c_str(), 0700);
+        const std::string next = file + ".new";
+        { std::ofstream out(next); for (const auto &a : apps) out << a << "\n"; if (!out.flush()) { say("grid: can't keep what's hidden"); return; } }
+        if (std::rename(next.c_str(), file.c_str())) say("grid: can't keep what's hidden");
+        say(std::string("grid: ") + (hide ? "hides " : "shows ") + app);
+    }
+};
+
 static void launch(const char *self, const Listed &w) {
     std::vector<std::string> args{self, "--window", w.id, "--title", w.title.empty() || w.title == w.app ? w.app : w.app + ": " + w.title};
     for (const auto &[name, value] : options.given) args.push_back("--" + name), args.push_back(value);
@@ -379,15 +401,42 @@ static int pick(const char *self) {
         SDL_RenderTexture(r, t, nullptr, &at);
     };
 
+    // What there are cards for: the windows, or on the other tab the hidden apps, whether open now or not.
+    Hidden hidden;
+    bool away = false;   // on that tab
+    auto cards = [&] {   // (with the lock held)
+        std::vector<Listed> out;
+        if (!away) {
+            for (const Listed &one : feed.windows) if (!hidden.apps.count(one.app)) out.push_back(one);
+            return out;
+        }
+        for (const std::string &app : hidden.apps) {
+            const auto n = std::count_if(feed.windows.begin(), feed.windows.end(), [&](const Listed &one) { return one.app == app; });
+            out.push_back({"", !n ? "Not open" : n == 1 ? "1 window" : std::to_string(n) + " windows", app, 0, 0, false, false});
+        }
+        std::stable_sort(out.begin(), out.end(), [](const Listed &a, const Listed &b) { return SDL_strcasecmp(a.app.c_str(), b.app.c_str()) < 0; });
+        return out;
+    };
+    auto wide = [&](const std::string &words, float size) { int tw = 0, th = 0; TTF_GetStringSize(font(size, true), words.c_str(), 0, &tw, &th); return float(tw); };
+    auto within = [](const SDL_FRect &in, float px, float py) { return px >= in.x && px < in.x + in.w && py >= in.y && py < in.y + in.h; };
+    // The two tabs, at the top right.
+    auto tab = [&](bool second) -> SDL_FRect {
+        const float b = wide("Hidden", 20) + 36, a = wide("Windows", 20) + 36;
+        return second ? SDL_FRect{float(w) - kSide - b, 26, b, 44} : SDL_FRect{float(w) - kSide - b - 8 - a, 26, a, 44};
+    };
     float scroll = 0, x = -1, y = -1, pressedX = 0, pressedAt = -1, dragged = 0, from = 0;
     const double began = now();
-    auto at = [&](float px, float py) -> int {   // which window is there
+    auto at = [&](float px, float py) -> int {   // which card is there
         if (py < kTop || px < kSide) return -1;
         const float cx = px - kSide, cy = py - kTop + scroll;
         const int column = int(cx / (card + kGap)), line = int(cy / row);
         if (column >= columns || cx - float(column) * (card + kGap) > card || cy - float(line) * row > row - kGap) return -1;
         const int i = line * columns + column;
-        return i < int(feed.windows.size()) ? i : -1;   // (with the lock held)
+        return i < int(cards().size()) ? i : -1;   // (with the lock held)
+    };
+    auto button = [&](int i) -> SDL_FRect {   // a card's own button, on its picture
+        const float left = kSide + float(i % columns) * (card + kGap), top = kTop + float(i / columns) * row - scroll;
+        return {left + kPad + 8, top + kPad + 8, wide(away ? "Show app" : "Hide app", 17) + 28, 38};
     };
 
     for (bool open = true; open;) {
@@ -415,8 +464,14 @@ static int pick(const char *self) {
                 const bool click = dragged <= 14;
                 pressedAt = -1;
                 std::lock_guard hold(feed.lock);
+                if (click && (within(tab(false), x, y) || within(tab(true), x, y))) {
+                    away = within(tab(true), x, y);
+                    scroll = 0;
+                    break;
+                }
                 if (const int i = click ? at(x, y) : -1; i >= 0) {
-                    const Listed one = feed.windows[size_t(i)];
+                    const Listed one = cards()[size_t(i)];
+                    if (away || within(button(i), x, y)) { hidden.set(one.app, !away); break; }
                     launch(self, one);
                     feed.open.insert(one.id);
                 }
@@ -445,12 +500,13 @@ static int pick(const char *self) {
             for (auto it = pictures.begin(); it != pictures.end();)
                 if (it->first.rfind("icon:", 0) == 0 || there.count(it->first)) ++it; else { SDL_DestroyTexture(it->second); it = pictures.erase(it); }
 
-            const int count = int(feed.windows.size()), lines = (count + columns - 1) / columns;
+            const std::vector<Listed> shown = cards();
+            const int count = int(shown.size()), lines = (count + columns - 1) / columns;
             const float all = float(lines) * row - kGap + kSide, seen = float(h) - kTop;
             scroll = std::max(0.0f, std::min(scroll, all - seen));
             const int over = dragged <= 14 || pressedAt < 0 ? at(x, y) : -1;
             for (int i = 0; i < count; ++i) {
-                const Listed &one = feed.windows[size_t(i)];
+                const Listed &one = shown[size_t(i)];
                 const float left = kSide + float(i % columns) * (card + kGap), top = kTop + float(i / columns) * row - scroll, tall = row - kGap;
                 if (top > float(h) || top + tall < kTop - 10) continue;
                 if (i == over) box({left - 3, top - 3, card + 6, tall + 6}, kAccent, 16);
@@ -469,6 +525,11 @@ static int pick(const char *self) {
                     const SDL_FRect pill{in.x + in.w - float(tw) - 32, in.y + 8, float(tw) + 24, float(th) + 8};
                     box(pill, was ? kGreen : kPill, 13);
                     write(says, 17, true, kWhite, pill.x + 12, pill.y + 4, float(tw) + 10);
+                }
+                if (i == over) {
+                    const SDL_FRect at = button(i);
+                    box(at, away || within(at, x, y) ? kAccent : kPill, 14);
+                    write(away ? "Show app" : "Hide app", 17, true, kWhite, at.x + 14, at.y + 8, at.w);
                 }
                 const float foot = in.y + in.h + 14;
                 float words = in.x + 4;
@@ -489,17 +550,25 @@ static int pick(const char *self) {
             const SDL_FRect head{0, 0, float(w), kTop - 8};
             SDL_RenderFillRect(r, &head);
             const float title = kSide + write("MacFrames", 32, true, kWhite, kSide, 24, 400) + 16;
-            const std::string line = count ? !feed.trouble.empty() ? feed.trouble : !feed.note.empty() ? feed.note : std::to_string(count) + " open" : "";
-            write(line, 20, false, kGrey, title, 36, float(w) - title - kSide);
-            if (!count && !feed.code.empty()) {
+            const bool some = !feed.windows.empty();
+            const std::string line = some ? !feed.trouble.empty() ? feed.trouble : !feed.note.empty() ? feed.note : away ? "Apps you don't want to see here" : std::to_string(count) + " open" : "";
+            const bool tabs = some || (!hidden.apps.empty() && feed.code.empty());
+            write(line, 20, false, kGrey, title, 36, (tabs ? tab(false).x - 16 : float(w) - kSide) - title);
+            if (tabs) for (const bool second : {false, true}) {
+                const SDL_FRect at = tab(second);
+                if (second == away || within(at, x, y)) box(at, second == away ? kPill : kCard);
+                write(second ? "Hidden" : "Windows", 20, true, second == away ? kWhite : kGrey, at.x + 18, at.y + 9, at.w);
+            }
+            const std::string empty = count ? "" : away ? "No app is hidden. Point at a window and choose “Hide app”" : some ? "Every app with a window open is hidden" : feed.trouble;
+            if (!some && !feed.code.empty()) {
                 int tw = 0, th = 0;
                 TTF_GetStringSize(font(120, true), feed.code.c_str(), 0, &tw, &th);
                 write(feed.code, 120, true, kWhite, (float(w) - float(tw)) / 2, float(h) / 2 - 10, float(w));
             }
-            if (!count && !feed.trouble.empty()) {
+            if (!empty.empty()) {
                 int tw = 0, th = 0;
-                TTF_GetStringSize(font(26), feed.trouble.c_str(), 0, &tw, &th);
-                write(feed.trouble, 26, false, kGrey, std::max(kSide, (float(w) - float(tw)) / 2), float(h) / 2 - 60, float(w) - 2 * kSide);
+                TTF_GetStringSize(font(26), empty.c_str(), 0, &tw, &th);
+                write(empty, 26, false, kGrey, std::max(kSide, (float(w) - float(tw)) / 2), float(h) / 2 - 60, float(w) - 2 * kSide);
             }
         }
         for (auto it = kept.begin(); it != kept.end();) if (it->second.used) ++it; else { SDL_DestroyTexture(it->second.texture); it = kept.erase(it); }
