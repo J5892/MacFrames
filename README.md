@@ -36,7 +36,7 @@ This is a young project, made with one Mac (macOS 15.3) and one headset. It hasn
 <img src="docs/setup.png" width="360" align="right" alt="The setup window: Screen Recording, Accessibility, and pairing your headset">
 
 1. Download **MacFrames.dmg** from the [latest release](https://github.com/J5892/MacFrames/releases/latest), open it, and drag MacFrames to Applications.
-2. Open MacFrames. The first time, macOS blocks it, because it isn't notarized by Apple. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+2. Open MacFrames. It's signed and notarized by Apple, so macOS only asks whether you want to open something from the internet.
 3. In its window, allow **Screen Recording** (to show your windows) and **Accessibility** (to click and type in them). macOS 27 calls the second one **Device Control and Data Access**, and from 27.3 **System & App Protection Override**.
 
 After that it lives in the menu bar, as a small headset.
@@ -66,7 +66,7 @@ Or download **MacFrames.flatpak** from the [latest release](https://github.com/J
 | The headset can't find your Mac | Check that MacFrames is open on the Mac, that the Mac is awake, and that both are on the same network. Guest networks often keep devices apart. |
 | Windows have no picture | Allow Screen Recording: **Finish setting up…** in the Mac app's menu. |
 | Clicks and typing do nothing | Allow Accessibility (macOS 27 has other names for it, see above), in the same place. On macOS 27.3 or later, allow it for all apps: with **Choose Apps**, clicks only work in the apps you pick. |
-| It worked until you updated the Mac app | Allow both permissions again, in the same place. macOS wants that once for the update to 0.4.4, and not for later ones. |
+| It worked until you updated the Mac app | Allow both permissions again, in the same place. macOS wants that once for the update to 0.4.8, the first one signed with an Apple developer account, and not for later ones. |
 | Only some windows fail | Hold Option while you open the Mac app's menu and choose **Offer a test picture**. If that window works in the headset, the connection is fine. |
 
 The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.var/app/io.github.j5892.MacFrames/cache/macframes.log` on the headset.
@@ -82,6 +82,7 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 ## Planned
 
 - **The Mac's menu bar**, perhaps as a panel of its own that grows when a menu opens from it.
+- **One pointer across panels**: the Mac's pointer moves from one panel to the next as they're placed in the headset, even if those windows are on different displays on the Mac. With a quick switch for it in the headset, perhaps on each panel.
 - **Sound** (low priority).
 
 ## Update or remove
