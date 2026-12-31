@@ -5,6 +5,26 @@ import CoreMedia
 import ScreenCaptureKit
 import VideoToolbox
 
+/// Requests to macOS's capture service that it hasn't answered. The app waits for them before it quits: the
+/// service (replayd, on macOS 15.3) looks up who asked, and crashes when that app is gone. Then every
+/// app's capture on the Mac ends.
+enum Asking {
+    private static let lock = NSLock()
+    private static var open = 0
+
+    static func about<T>(_ request: () async throws -> T) async rethrows -> T {
+        lock.withLock { open += 1 }
+        defer { lock.withLock { open -= 1 } }
+        return try await request()
+    }
+
+    /// At most a second: some are never answered.
+    static func finish() {
+        usleep(50_000)  // (what was just stopped has yet to ask for that)
+        for _ in 0..<95 where lock.withLock({ open > 0 }) { usleep(10_000) }
+    }
+}
+
 protocol Source: AnyObject {
     func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws
     func follow(_ window: WindowInfo, popups: [WindowInfo]) async
@@ -22,7 +42,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
     private var size = (width: 0, height: 0, fps: 60), part = CGSize.zero   // the picture, and the part of the window in it
     // On `queue`: the window's last picture, and what lies over it, front to back.
-    private var base: CVPixelBuffer?, over: [Popup] = [], stopped = false
+    private var base: CVPixelBuffer?, over: [Popup] = [], stopped = false, looks = 0
     private var pool: CVPixelBufferPool?, transfer: VTPixelTransferSession?
     private lazy var drawing = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
@@ -32,7 +52,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     }
 
     private static func content() async throws -> SCShareableContent {
-        try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        try await Asking.about { try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) }
     }
 
     func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws {
@@ -48,7 +68,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream
-        try await stream.startCapture()
+        try await Asking.about { try await stream.startCapture() }
     }
 
     fileprivate static func config(_ width: Int, _ height: Int, _ fps: Int) -> SCStreamConfiguration {
@@ -67,7 +87,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     }
 
     func follow(_ now: WindowInfo, popups: [WindowInfo]) async {
-        let had = queue.sync { over }
+        let (had, look) = queue.sync { looks += 1; return (over, looks) }
         guard !popups.isEmpty || !had.isEmpty, part.width > 0 else { return }
         let scale = Double(size.width) / part.width
         let new = popups.filter { p in !had.contains { $0.id == p.id } }
@@ -76,7 +96,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         for p in popups {
             let place = p.frame.offsetBy(dx: -now.frame.minX, dy: -now.frame.minY)
             if let popup = had.first(where: { $0.id == p.id }) {
-                await popup.resize(to: p.frame.size, scale: scale)
+                popup.resize(to: p.frame.size, scale: scale)
                 queue.async { popup.place = place }
                 next.append(popup)
             } else if let w = windows.first(where: { $0.windowID == p.id }) {
@@ -87,13 +107,18 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         let gone = had.filter { h in !next.contains { $0 === h } }
         let before = had.map { ($0.id, $0.drawnAt) }, final = next
         queue.async {
-            guard !self.stopped else { return final.forEach { $0.stop() } }
+            // (a later look didn't wait for this one)
+            guard !self.stopped, look == self.looks else { return final.filter { p in !self.over.contains { $0 === p } }.forEach { $0.stop() } }
             self.over = final
             gone.forEach { $0.stop() }
             let changed = !gone.isEmpty || before.contains { id, at in final.first { $0.id == id }.map { $0.place != at } ?? false }
             if changed { self.redraw() }
         }
-        for popup in next where !had.contains(where: { $0 === popup }) { await popup.start() }
+        // (not waited for: macOS can leave the start of one that has closed again without any answer)
+        for popup in next where !had.contains(where: { $0 === popup }) {
+            Task { await popup.start() }
+            Task { await popup.fillIn() }
+        }
     }
 
     private func redraw() {
@@ -142,7 +167,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
             self.over.forEach { $0.stop() }
             self.over = []; self.base = nil
         }
-        Task { try? await stream?.stopCapture() }
+        Task { await Asking.about { try? await stream?.stopCapture() } }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -161,14 +186,15 @@ private final class Popup: NSObject, SCStreamOutput {
     let id: CGWindowID
     var place: CGRect, drawnAt = CGRect.null   // from the window's top left, in points; now, and in the last picture (on the queue)
     private(set) var image: CVPixelBuffer?     // on the queue
-    private var stream: SCStream?, stopped = false
-    private var size: CGSize
+    private var stream: SCStream?, stopped = false, streams = false   // a picture came from the stream
+    private var size: CGSize, scale: Double
+    private let filter: SCContentFilter
     private let fps: Int, queue: DispatchQueue, onChange: () -> Void
 
     init(_ window: SCWindow, id: CGWindowID, place: CGRect, scale: Double, fps: Int, queue: DispatchQueue, onChange: @escaping () -> Void) {
-        self.id = id; self.place = place; size = place.size; self.fps = fps; self.queue = queue; self.onChange = onChange
+        self.id = id; self.place = place; size = place.size; self.scale = scale; filter = SCContentFilter(desktopIndependentWindow: window); self.fps = fps; self.queue = queue; self.onChange = onChange
         super.init()
-        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: window), configuration: config(scale), delegate: nil)
+        let stream = SCStream(filter: filter, configuration: config(scale), delegate: nil)
         try? stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream
     }
@@ -182,7 +208,7 @@ private final class Popup: NSObject, SCStreamOutput {
 
     func start() async {
         for again in [true, false] {
-            do { try await stream?.startCapture(); break } catch {
+            do { try await Asking.about { try await stream?.startCapture() }; break } catch {
                 // (most often it has closed again already)
                 guard WindowInfo.one(id)?.onScreen == true else { break }
                 if again { try? await Task.sleep(for: .milliseconds(100)) } else { log("capture: can't show a menu or pop-up: \(error.localizedDescription)") }
@@ -192,19 +218,35 @@ private final class Popup: NSObject, SCStreamOutput {
         queue.async { if self.stopped { self.end() } }
     }
 
-    func resize(to new: CGSize, scale: Double) async {
+    /// Now and then no picture comes from a capture that did start. Then single ones have to do, until one comes.
+    func fillIn() async {
+        while true {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard queue.sync(execute: { !stopped && !streams }), WindowInfo.one(id)?.onScreen == true else { return }
+            let now = queue.sync { config(scale) }
+            guard let picture = await Asking.about({ try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: now) })?.imageBuffer else { continue }
+            queue.async {
+                guard !self.stopped, !self.streams else { return }
+                self.image = picture
+                self.onChange()
+            }
+        }
+    }
+
+    func resize(to new: CGSize, scale: Double) {
         guard new != size else { return }
         size = new
-        try? await stream?.updateConfiguration(config(scale))
+        let stream = stream, config = config(scale)
+        Task { await Asking.about { try? await stream?.updateConfiguration(config) } }
     }
 
     func stop() { stopped = true; image = nil; end() }
 
-    private func end() { let stream = stream; Task { try? await stream?.stopCapture() } }
+    private func end() { let stream = stream; Task { await Asking.about { try? await stream?.stopCapture() } } }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, !stopped, let picture = sample.picture else { return }
-        image = picture
+        image = picture; streams = true
         onChange()
     }
 }

@@ -34,7 +34,7 @@ final class Session {
     private var timer: DispatchSourceTimer?
     private var hiddenSince: Double?
     private var settling: (size: CGSize, since: Double)?
-    private var following = false
+    private var following = false, followedAt = 0.0
     private var ticker: Ticker?
     private var lastInput = 0.0, lastLook = 0.0
 
@@ -459,7 +459,7 @@ final class Session {
         }
     }
 
-    /// For a window that others cover, changes come only as often as something in sight changes.
+    /// For a window that others cover, and for what lies over it, pictures come only as often as something in sight changes.
     private func keepDrawing(_ window: WindowInfo, _ covered: Bool) {
         if covered {
             let t = ticker ?? Ticker(), fps = fps
@@ -487,11 +487,11 @@ final class Session {
             settling = nil
         }
         self.window = window
-        if !following, let source {
-            following = true
+        if !following || t - followedAt > 3, let source {   // (nor may one look that hangs be the last)
+            following = true; followedAt = t
             let list = window.onScreen ? WindowInfo.all(onScreen: true) : []
             let popups = WindowInfo.popups(over: window, in: list)
-            keepDrawing(window, WindowInfo.covered(window, in: list))
+            keepDrawing(window, !popups.isEmpty || WindowInfo.covered(window, in: list))
             let mine = sequence
             Task { [weak self] in
                 await source.follow(window, popups: popups)

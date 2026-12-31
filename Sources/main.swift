@@ -155,6 +155,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_: Notification) {
         server.stop()
         Input.queue.sync {}  // (the keys a panel holds are let go of)
+        Asking.finish()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

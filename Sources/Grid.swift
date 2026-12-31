@@ -17,7 +17,7 @@ enum Grid {
     /// The windows as macOS will capture them.
     static func targets() async -> [CGWindowID: SCWindow] {
         guard CGPreflightScreenCaptureAccess(),
-              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { return [:] }
+              let content = await Asking.about({ try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) }) else { return [:] }
         return Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -32,7 +32,7 @@ enum Grid {
         c.showsCursor = false
         c.ignoreShadowsSingleWindow = true
         c.ignoreGlobalClipSingleWindow = true
-        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: c),
+        guard let image = await Asking.about({ try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: c) }),
               !empty(image) else { return nil }
         return encoded(image, .jpeg)
     }

@@ -92,11 +92,17 @@ struct WindowInfo {
 
     /// Whether this ordinary window of the same app goes with that one: a bubble, which has no title,
     /// or a dialog, such as the one to choose a file, which has.
-    func isPart(of target: WindowInfo) -> Bool { title.isEmpty || Dialogs.has(self, over: target) }
+    func isPart(of target: WindowInfo) -> Bool { title.isEmpty || !isBadge && Dialogs.has(self, over: target) }
+
+    /// While a window is captured, macOS keeps a tiny one of the same app over it, its sharing indicator as
+    /// it seems. It covers nothing, and Accessibility can take it for a dialog. Capturing it as well kept
+    /// the pictures of real menus and dialogs from coming.
+    var isBadge: Bool { layer == 0 && !title.isEmpty && frame.width <= 60 && frame.height <= 24 }
 }
 
 /// Which titled windows are dialogs. Only Accessibility tells, and asking takes a moment, so each
-/// window is asked about until the answer is yes or it has been open for a few seconds.
+/// window is asked about until the answer is yes: often at first, then now and then for a minute, since a
+/// dialog can be slow to say what it is.
 private enum Dialogs {
     private struct Known { var yes = false, first: Double, asked = -1.0 }
     private static let lock = NSLock()
@@ -106,7 +112,8 @@ private enum Dialogs {
         lock.lock(); defer { lock.unlock() }
         let t = now(), key = "\(w.pid) \(w.id) \(target.id)"
         var k = known[key] ?? Known(first: t)
-        if !k.yes, k.asked < 0 || (t - k.asked > 0.3 && k.asked - k.first < 3) {
+        let age = k.asked - k.first
+        if !k.yes, k.asked < 0 || (age < 3 && t - k.asked > 0.3) || (age < 60 && t - k.asked > 2) {
             k.yes = AX.isDialog(w.id, over: target.id, pid: w.pid); k.asked = now()
             if known.count > 500 { known = [:] }
             known[key] = k
@@ -116,14 +123,13 @@ private enum Dialogs {
 }
 
 extension WindowInfo {
-    /// Whether another window lies over any of it. (While a window is captured, macOS keeps a tiny one
-    /// of the same app over it, its sharing indicator as it seems. That covers nothing.)
+    /// Whether another window lies over any of it.
     static func covered(_ target: WindowInfo, in list: [WindowInfo]) -> Bool {
         guard let mine = list.firstIndex(where: { $0.id == target.id }) else { return false }
         let me = getpid()
         return list[..<mine].contains {
             $0.pid != me && $0.alpha > 0 && $0.frame.intersects(target.frame)
-                && !($0.pid == target.pid && $0.frame.width <= 60 && $0.frame.height <= 24)
+                && !($0.pid == target.pid && $0.isBadge)
         }
     }
 }
