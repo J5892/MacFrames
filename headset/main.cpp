@@ -110,6 +110,7 @@ public:
     std::string app() { std::lock_guard hold(lock); return name; }
     bool isLive() { std::lock_guard hold(lock); return live; }
     std::atomic<bool> closed{false};    // the window is gone, for good
+    std::atomic<bool> dismissed{false}; // the Mac wants its panels closed
     std::atomic<bool> across{false}, gaze{false};   // whether the Mac's pointer goes from panel to panel, and where the eyes go
 
 private:
@@ -209,9 +210,9 @@ private:
                         std::lock_guard hold(lock);
                         name = text(json_object_get(j, "window"), "app");
                     }
-                    const bool hevc = text(j, "codec") == "hevc";
+                    const bool hevc = text(j, "codec") == "hevc", close = json_is_true(json_object_get(j, "close"));
                     json_decref(j);
-                    if (!error.empty()) throw Trouble(error);
+                    if (!error.empty()) { dismissed = close; throw Trouble(error); }
                     if (!hevc || width < 64 || height < 64 || width > 8192 || height > 8192) throw Trouble("Your Mac sent something this app doesn't understand");
                     // A new size is a new stream, with a decoder of its own.
                     { std::lock_guard hold(lock); if (newest.index >= 0) newest = {}, fresh = false; returned.clear(); ++stream; }
@@ -639,6 +640,7 @@ static int show() {
             ++drawn;
         }
         if (options.seconds > 0 && !options.shot.empty() && now() - began > options.seconds) dirty = true;
+        if (stream.dismissed || session::toClose()) say("closed with the others"), open = false;
         if (stream.closed) { if (!closing) closing = now(); else if (now() - closing > 2.5) open = false; }
         if (const double t = now() - report; t >= 10) {
             if (stream.isLive()) { char line[100]; std::snprintf(line, sizeof line, "stream: %.1f pictures a second in, %.1f drawn", stream.received.exchange(0) / t, drawn / t); say(line); }

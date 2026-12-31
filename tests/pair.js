@@ -122,6 +122,14 @@ const no = /isn't paired/, tests = {
     await ask(sun, { op: 'enroll', name: 'second', cert: der(host.cert).toString('base64') }, port); assert.match((await ask(other, LIST)).error, no, 'one client has two')
     assert((await ask(sun, { op: 'enroll', name: 'x', cert: 'AAAA' }, port)).error); assert.equal((await ask(sun, LIST, port)).windows.length, 1)
   },
+  async 'the menu closes every panel, and nothing else'() {
+    const start = async body => { const c = await open(frame); c.send('J', { version: 1, ...body }); await c.next(); return c }
+    const stream = { window: '{00000000-4d57-8000-0000-746573747061}', width: 1280, height: 720, fps: 60, bitrate: 1000 }
+    const panels = [await start(stream), await start(stream)], grid = await start({ op: 'grid', width: 400, height: 250 })
+    await tell('panels'); await sleep(500)
+    for (const c of panels) { const last = json(c.packets.filter(p => p.type === 'J').at(-1)); assert(c.closed); assert.deepEqual([last.error, last.close], ['The selected window has closed', true]) }
+    assert(!grid.closed); grid.close()
+  },
   async 'a forgotten headset is out at once'() {
     const c = await open(frame); c.send('J', { version: 1, op: 'grid', width: 400, height: 250 }); await c.next(); await tell('forget', 'forgot'); await sleep(300)
     assert(c.closed); assert.match((await ask(frame, LIST)).error, no)

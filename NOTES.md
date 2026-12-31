@@ -1,8 +1,10 @@
 Mac app windows as separate panels in a Steam Frame.
 
-Fixes the freezing with games. Only the headset app changed; update it if you have 0.6.0 or older.
+Update both apps for this one.
 
-- With a game running on the headset, MacFrames made the graphics chip hang again and again, which froze everything and could end in a restart. The Flatpak drew with a different OpenGL driver than the rest of the headset. Now it goes through the headset's Vulkan driver, like SteamOS itself.
+- **Close all**, at the top of the grid, closes every panel in the headset. The windows stay open on the Mac.
+- **Close all panels** in the Mac app's menu does the same from the Mac.
+- The headset app also builds with OpenSSL 4 now, for anyone who builds it on a newer Linux.
 
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 

@@ -88,6 +88,15 @@ final class Session {
 
     func stop() { queue.async { self.end("stopped") } }
 
+    /// Closes the panel. (An older headset app closes it for this message too, a moment later.)
+    func closePanel() {
+        queue.async {
+            guard self.kind == .stream, !self.ended else { return }
+            self.link.send(Wire.json(["error": "The selected window has closed", "close": true]))
+            self.end("closed from the menu")
+        }
+    }
+
     private func end(_ why: String) {
         guard !ended else { return }
         ended = true

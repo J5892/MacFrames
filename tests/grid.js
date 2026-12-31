@@ -30,6 +30,7 @@ tls.createServer({ cert: fs.readFileSync(`${dir}/host.pem`), key: fs.readFileSyn
   let first = true
   s.on('data', d => {
     const said = d.subarray(5).toString()
+    if (said.includes('"window":"{0000000c-')) return s.write(packet('J', Buffer.from('{"error":"The selected window has closed","close":true}')))   // (as the Mac's menu does)
     console.log('grid:', said)
     if (first) {
       const [w, h] = [JSON.parse(said).width, JSON.parse(said).height]

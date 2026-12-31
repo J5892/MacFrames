@@ -477,6 +477,9 @@ static int pick(const char *self) {
         const float b = wide(kSwitches[1], 18) + 62, a = wide(kSwitches[0], 18) + 62, end = tab(false).x - 24;
         return i ? SDL_FRect{end - b, 26, b, 44} : SDL_FRect{end - b - 6 - a, 26, a, 44};
     };
+    // Beside the count, while there are panels (with the lock held). Without room for it, it isn't there.
+    static const char *const kClose = "Close all";
+    SDL_FRect closer{};
     float scroll = 0, x = -1, y = -1, pressedX = 0, pressedAt = -1, dragged = 0, from = 0;
     const double began = now();
     auto at = [&](float px, float py) -> int {   // which card is there
@@ -523,6 +526,10 @@ static int pick(const char *self) {
                     on = !on;
                     feed.orders.push_back(std::string("pointer ") + (i ? "gaze " : "across ") + (on ? "1" : "0"));
                     feed.hurry = true;
+                    break;
+                }
+                if (click && within(closer, x, y)) {
+                    if (session::closeAll()) say("grid: closes all panels"), feed.open.clear(); else say("grid: can't close the panels");
                     break;
                 }
                 if (click && (within(tab(false), x, y) || within(tab(true), x, y))) {
@@ -614,10 +621,18 @@ static int pick(const char *self) {
             SDL_RenderFillRect(r, &head);
             const float title = kSide + write("MacFrames", 32, true, kWhite, kSide, 24, 400) + 16;
             const bool some = !feed.windows.empty();
-            const std::string line = some ? !feed.trouble.empty() ? feed.trouble : !feed.note.empty() ? feed.note : away ? "Apps you don't want to see here" : std::to_string(count) + " open" : "";
+            const size_t panels = feed.open.size();
+            const std::string line = some ? !feed.trouble.empty() ? feed.trouble : !feed.note.empty() ? feed.note : away ? "Apps you don't want to see here" : std::to_string(count) + " open" + (panels ? " · " + std::to_string(panels) + (panels == 1 ? " panel" : " panels") : "") : "";
             const bool tabs = some || (!hidden.apps.empty() && feed.code.empty());
             const bool levers = tabs && feed.pointer && lever(0).x > title + 90;
-            write(line, 20, false, kGrey, title, 36, (levers ? lever(0).x - 16 : tabs ? tab(false).x - 16 : float(w) - kSide) - title);
+            const float room = (levers ? lever(0).x - 16 : tabs ? tab(false).x - 16 : float(w) - kSide) - title, broad = wide(kClose, 18) + 32;
+            const bool closes = some && !away && panels && room > broad;
+            const float said = write(line, 20, false, kGrey, title, 36, closes ? room - broad - 14 : room);
+            closer = closes ? SDL_FRect{title + (said > 0 ? said + 14 : 0), 30, broad, 38} : SDL_FRect{};
+            if (closes) {
+                box(closer, within(closer, x, y) ? kAccent : kPill, 14);
+                write(kClose, 18, true, kWhite, closer.x + 16, closer.y + 7, closer.w);
+            }
             if (levers) for (int i = 0; i < 2; ++i) {
                 const SDL_FRect at = lever(i);
                 const bool on = i ? feed.gaze : feed.across;

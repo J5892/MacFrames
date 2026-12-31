@@ -88,6 +88,7 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 - There's no sound yet, and the Mac's menu bar isn't shown.
 - The Mac has one pointer and one keyboard focus, so clicking in a panel brings that window to the front on the Mac too.
 - A paired headset can see and control every window of your Mac and press any key, so only pair your own. To take that away, choose **Forget** next to its name in the Mac app's menu.
+- **Close all**, at the top of the grid, closes every panel in the headset. **Close all panels** in the Mac app's menu does the same. The windows stay open on the Mac.
 - The two pointer features are off at first. Switch them on at the top of the grid, in the Mac app's menu, or with Control-Option-Command-P (between panels) and Control-Option-Command-G (where you look). Where you look goes to your Mac only, only while that switch is on, and isn't kept.
 - To keep an app out of the grid, point at one of its windows and choose **Hide app**. The **Hidden** tab brings it back. The Mac still sends its windows, so this is for a tidy grid, not for secrets.
 - For a sharper picture, run `defaults write io.github.j5892.macframes scale 1.5` on the Mac (0.5 to 3), then open the app again.

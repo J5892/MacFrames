@@ -53,7 +53,23 @@ inline int hold(const std::string &name) {
     return fd;
 }
 
+// To close every panel, a file's time is changed: each panel looks whether that's another than when it
+// began. That reaches the ones of every start of the app, and needs no Mac.
+inline long long closedAt() {
+    struct stat s{};
+    return stat((folder() + "/close").c_str(), &s) ? 0 : s.st_mtim.tv_sec * 1'000'000'000LL + s.st_mtim.tv_nsec;
+}
+inline long long before = 0;
+inline bool toClose() { return closedAt() != before; }
+inline bool closeAll() {
+    const int fd = open((folder() + "/close").c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    const bool ok = fd >= 0 && futimens(fd, nullptr) == 0;
+    if (fd >= 0) close(fd);
+    return ok;
+}
+
 inline void begin(const std::string &window) {
+    before = closedAt();
     all = hold("all");
     if (!window.empty()) hold(named(window));   // (until the process ends)
 }

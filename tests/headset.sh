@@ -37,6 +37,12 @@ unseen bash -c '$M $A --port 24541 --seconds 7 --shot $PWD/grid.bmp & sleep 3; p
 # A window, and a grid that's another start of the app: it knows of the window, and leaves the panels' edges as they are when it closes first.
 unseen bash -c '$M $A --port 24531 --window "{00000003-4d57-8000-0000-000000000000}" --seconds 8 --shot $PWD/other.bmp & sleep 2
     $M $A --port 24541 --seconds 3 --shot $PWD/second.bmp; echo "edges: one closed"; wait' > second.txt 2>&1 &
+# Three windows, and a grid that's another start of the app: its "Close all" closes them, and only them.
+unseen bash -c 'for i in 3 4 5; do $M $A --port 24531 --window "{0000000$i-4d57-8000-0000-000000000000}" --title closing & done; panels=$(jobs -p); sleep 3
+    $M $A --port 24541 --seconds 6 --shot $PWD/closing.bmp & grid=$!; sleep 3; python3 -I press.py click 455 50; sleep 1
+    for p in $panels; do kill -0 $p 2>/dev/null && echo "still open"; done; kill -0 $grid && echo "the grid stays"; wait $grid; kill $panels 2>/dev/null; echo done' > closing.txt 2>&1 &
+# A window that's closed from the Mac's menu: at once, without a word about it.
+unseen bash -c 'timeout 8 $M $A --port 24541 --window "{0000000c-4d57-8000-0000-000000000000}"; echo "ended: $?"' > menu.txt 2>&1 &
 wait
 # An app is hidden, then the Hidden tab is opened. A later start still leaves the app out, and brings it back from that tab.
 unseen bash -c 'H="$A --config $PWD/hiding"; $M $H --port 24541 --seconds 7 --shot $PWD/hidden.bmp & sleep 3; python3 -I press.py click 90 133; python3 -I press.py click 1280 48; wait; cat hiding/hidden
@@ -63,6 +69,9 @@ grep -q "^grid: again" "$work/grid" && echo "ok    the grid asks again" || { ech
 grep -q '"window":"{00000001-' "$work/grid" && echo "ok    a click opens its window" || { echo "FAIL  the click opened nothing"; bad=1; }
 ssh "$headset" "cat $there/hiding.txt" > "$out/hiding.log"
 [ "$(grep -E "^(grid: (hides|shows)|Calculator|left:)" "$out/hiding.log" | tr '\n' ';')" = "grid: hides Calculator;Calculator;grid: shows Calculator;left: ;" ] && echo "ok    an app can be hidden, and shown again later" || { echo "FAIL  hiding an app"; cat "$out/hiding.log"; bad=1; }
+ssh "$headset" "cat $there/closing.txt" > "$out/closing.log"; ssh "$headset" "cat $there/menu.txt" > "$out/menu.log"
+[ "$(grep -E "^(grid: closes|closed with|still open|the grid stays|done)" "$out/closing.log" | tr '\n' ';')" = "grid: closes all panels;closed with the others;closed with the others;closed with the others;the grid stays;done;" ] && echo "ok    Close all closes the windows, and not the grid" || { echo "FAIL  Close all"; cat "$out/closing.log"; bad=1; }
+[ "$(grep -E "^(closed with|ended:)" "$out/menu.log" | tr '\n' ';')" = "closed with the others;ended: 0;" ] && echo "ok    the Mac's menu closes a window" || { echo "FAIL  the Mac's menu closes no window"; cat "$out/menu.log"; bad=1; }
 ssh "$headset" "cat $there/mark" > "$out/mark"
 read -r r g b _ < "$out/mark"; [ "$g" -gt $((r + 40)) ] && echo "ok    a later start knows which windows are open" || { echo "FAIL  a later start doesn't know which windows are open"; bad=1; }
 grep -q "^edges: clear;edges: clear;edges: one closed;edges: black again;$" "$out/mark" && echo "ok    the panels' edges are clear until the last one closes" || { echo "FAIL  the panels' edges"; cat "$out/mark"; bad=1; }

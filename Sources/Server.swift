@@ -46,6 +46,8 @@ final class Server {
         sessions.forEach { $0.stop() }
     }
 
+    func closePanels() { sessions.forEach { $0.closePanel() } }
+
     func forget(_ headset: Own.Headset) {
         do { try own.forget(headset.cert) } catch { log("can't forget \(headset.name): \(error.localizedDescription)") }
         sessions.filter { $0.peer == headset.cert }.forEach { $0.stop() }

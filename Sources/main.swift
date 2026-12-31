@@ -144,6 +144,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         if server.pairing.wasTried(UInt32(words[1]) ?? 0) { print("paired: nobody, tried already"); break }
                         server.pairing.enter(UInt32(words[1]) ?? 0, for: waiting[which].session) { print("paired: \($0 ? waiting[which].name : "nobody")"); fflush(stdout) }
                     case "close": server.pairing.end(); print("closed")
+                    case "panels": server.closePanels()
                     case "forget": server.own.headsets.forEach(server.forget); print("forgot")
                     default: break
                     }
@@ -171,6 +172,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let streams = server.sessions.filter { $0.kind == .stream }.count
         add(!server.problem.isEmpty ? server.problem : streams > 0 ? "\(streams) window\(streams == 1 ? "" : "s") in the headset"
             : server.paired == 0 ? "Pair a headset first" : "Ready for the headset")
+        if streams > 0 { add("Close all panels", #selector(closePanels)) }
         menu.addItem(.separator())
         add(SetupWindow.done ? "Setup…" : "Finish setting up…", #selector(showSetup))
         add("Pair a headset…", #selector(pair))
@@ -192,6 +194,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showSetup() { setup.show() }
+    @objc func closePanels() { server.closePanels() }
     @objc func toggleAcross() { Pointer.shared.across.toggle() }
     @objc func toggleGaze() { Pointer.shared.follows.toggle() }
     @objc func toggleLogin() { Login.toggle() }
