@@ -126,7 +126,7 @@ const no = /isn't paired/, tests = {
     const start = async body => { const c = await open(frame); c.send('J', { version: 1, ...body }); await c.next(); return c }
     const stream = { window: '{00000000-4d57-8000-0000-746573747061}', width: 1280, height: 720, fps: 60, bitrate: 1000 }
     const panels = [await start(stream), await start(stream)], grid = await start({ op: 'grid', width: 400, height: 250 })
-    await tell('panels'); await sleep(500)
+    await tell('panels'); for (let i = 0; i < 100 && !panels.every(c => c.closed); i++) await sleep(100)   // (a slow Mac is still starting them)
     for (const c of panels) { const last = json(c.packets.filter(p => p.type === 'J').at(-1)); assert(c.closed); assert.deepEqual([last.error, last.close], ['The selected window has closed', true]) }
     assert(!grid.closed); grid.close()
   },
