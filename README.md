@@ -13,12 +13,16 @@ Pick a window from a grid of live previews, put it where you like, and click, sc
 
 </div>
 
-![The grid in the headset: six Mac windows with live previews, each with its app and title](docs/grid.png)
+![Four Mac windows around you in the headset: Discord, Visual Studio Code, Chrome and Calculator, each a panel of its own](docs/panels.jpg)
+
+<!-- the video goes here: drag demo.mp4 into this file on github.com -->
 
 - **Separate windows**, as many as you like, not one big picture of your screen.
 - **Straight from your Mac to the headset**, over your own network. No account and no server in between.
 - **Quick.** Up to 60 pictures a second, encoded and decoded by hardware.
 - **Paired once**, with a six-digit code. After that they find each other.
+
+![The grid in the headset: the Mac's open windows with live previews, each with its app and title](docs/grid.jpg)
 
 Free and open source. Not affiliated with Apple, Valve or Frametop.
 
