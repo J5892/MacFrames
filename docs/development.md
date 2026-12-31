@@ -21,6 +21,8 @@ The Flatpak is signed with a key that `headset/flatpak-key.sh steamos@ADDRESS` m
 
 None of these need a permission or touch your own pairing, except `real.js`.
 
+GitHub builds both apps and runs `build/room`, `pair.js` and `run.js` for every push and pull request (`.github/workflows/checks.yml`).
+
 - `node tests/run.js`: the protocol, Sunshine's pairing, the picture and a slow link, with a made-up window.
 - `node tests/pair.js`: this app's own pairing, from the headset's side.
 - `build/room`: which panel is next to which, and which one is looked at, with made-up panels.

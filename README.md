@@ -8,6 +8,7 @@
 Pick a window from a grid of live previews, put it where you like, and click, scroll and type in it.
 
 [![Latest release](https://img.shields.io/github/v/release/J5892/MacFrames?label=release&color=3d7bf2)](https://github.com/J5892/MacFrames/releases/latest)
+[![Checks](https://img.shields.io/github/actions/workflow/status/J5892/MacFrames/checks.yml?branch=main&label=checks)](https://github.com/J5892/MacFrames/actions/workflows/checks.yml)
 [![Runs on macOS 15 or later and Steam Frame](https://img.shields.io/badge/runs_on-macOS_15%2B_%7C_Steam_Frame-2b3a55)](#what-you-need)
 [![MIT license](https://img.shields.io/badge/license-MIT-8bb8f8)](LICENSE)
 
