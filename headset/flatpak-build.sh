@@ -1,9 +1,23 @@
 #!/bin/bash
 # Run by flatpak.sh on the headset, in a folder with the source in source/: makes MacFrames.flatpak there.
+# The secret key to sign it with comes in on stdin (nothing: it isn't signed).
 # It uses SteamOS's own compiler and libraries. SteamOS's are no newer than the Flatpak runtime's.
 set -euo pipefail
 id=io.github.j5892.MacFrames
 version=$1 day=$2
+umask 077
+export GNUPGHOME=$(mktemp -d "$XDG_RUNTIME_DIR/macframes-key.XXXXXXXX")   # (in memory)
+trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+gpg --batch --quiet --import 2>/dev/null || true
+key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
+sign=() public=()
+if [ -n "$key" ]; then
+    # (it must be the one everyone has the public half of)
+    gpg --batch --show-keys --with-colons source/flatpak-key.asc | grep -q "^fpr:*$key:"
+    sign=(--gpg-sign="$key" --gpg-homedir="$GNUPGHOME") public=(--gpg-keys=source/flatpak-key.gpg)
+    gpg --batch --yes --dearmor -o source/flatpak-key.gpg source/flatpak-key.asc
+fi
+umask 022
 bash source/build.sh
 share=app/files/share
 mkdir -p app/files/bin app/files/lib $share/applications $share/metainfo $share/licenses/$id $share/icons/hicolor/256x256/apps
@@ -50,6 +64,6 @@ END
 # gamescope's setting for the panels' edges; this app's pairing; the one Frametop saved, to read.
 flatpak build-finish app --command=macframes --share=network --share=ipc --socket=x11 --device=all \
     --filesystem=xdg-run/gamescope-0 --filesystem='~/.config/macframes:create' --filesystem='~/.local/share/frametop-stream:ro'
-flatpak build-export repo app stable
-flatpak build-bundle repo MacFrames.flatpak $id stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+flatpak build-export "${sign[@]}" repo app stable
+flatpak build-bundle repo MacFrames.flatpak $id stable "${public[@]}" --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 ls -l MacFrames.flatpak

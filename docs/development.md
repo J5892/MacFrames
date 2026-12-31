@@ -7,6 +7,8 @@ The headset app is built on a headset, over SSH from the Mac, with what SteamOS 
 - `headset/flatpak.sh steamos@ADDRESS` makes the Flatpak, `build/MacFrames.flatpak`.
 - `headset/install.sh steamos@ADDRESS` puts it there without Flatpak, for quick changes. `--remove` takes that off again.
 
+The Flatpak is signed with a key that `headset/flatpak-key.sh steamos@ADDRESS` makes once. Its secret half stays on the Mac, in `~/Library/Application Support/MacFrames Release`: keep a copy. `headset/flatpak-key.asc` is the public half.
+
 `./dmg.sh` packs the Mac app in its disk image.
 
 **Signing.** macOS ties an app's permissions to who signed it. `./certificate.sh` makes a certificate for that in your keychain, once, and `./build.sh` uses it: then the permissions stay when you build again. Without it, each build needs them anew. With a Developer ID certificate in the keychain, the app and its disk image are signed with that and notarized.

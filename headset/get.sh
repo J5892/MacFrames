@@ -21,6 +21,7 @@ main() {
     fi
     # (what it runs on comes from Flathub: a few hundred MB, unless another app brought it already)
     flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+    # (its signature isn't looked at here: Flatpak 1.16.3 crashes on --gpg-file. The sum above is what counts.)
     flatpak install --user --noninteractive --reinstall "$file"
     flatpak info --user "$id" >/dev/null
     echo
