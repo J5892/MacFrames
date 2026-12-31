@@ -17,5 +17,13 @@ jobs:
           git clone -q --depth 1 --branch "files-$TAG" "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" files
           cd files
           sha256sum -c SHA256SUMS
-          gh release create "$TAG" --verify-tag --title "MacFrames ${TAG#v}" --notes-file NOTES.md MacFrames.dmg MacFrames.flatpak headset.sh SHA256SUMS
+          # GitHub makes a draft, takes the files, then publishes it. When it fails halfway, the draft goes and it's tried again.
+          state() { gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none; }
+          for wait in 0 15 45 90 180; do
+            sleep $wait
+            [ "$(state)" != true ] || gh release delete "$TAG" --yes || true
+            [ "$(state)" != false ] || break
+            gh release create "$TAG" --verify-tag --title "MacFrames ${TAG#v}" --notes-file NOTES.md MacFrames.dmg MacFrames.flatpak headset.sh SHA256SUMS || true
+          done
+          [ "$(state)" = false ]
           git push -q origin --delete "files-$TAG"
