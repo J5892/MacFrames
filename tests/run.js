@@ -115,7 +115,7 @@ const tests = {
   },
   async 'a slow link gets fewer pictures and bits, not old ones'() {
     // 30 Mbit/s, for a stream that wants 100
-    const relay = spawn('/usr/bin/python3', ['-I', `${__dirname}/relay.py`, port + 1, port, 3_750_000]); await sleep(700)
+    const relay = spawn('/usr/bin/python3', ['-I', `${__dirname}/relay.py`, port + 1, port, 3_750_000]); await Promise.race([new Promise(r => relay.stdout.once('data', r)), sleep(20000)])
     const c = await start({ port: port + 1 }, { bitrate: 100000 }); await c.next()
     await c.collect(7000); const before = c.bytes, v = (await c.collect(5000)).filter(p => p.type === 'V'); c.close(); relay.kill()
     const age = v.map(p => p.at - Number(p.data.subarray(p.data.lastIndexOf(Buffer.from([0, 0, 0, 1, 124, 1])) + 6).toString())).sort((a, b) => a - b)

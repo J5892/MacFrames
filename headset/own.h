@@ -54,8 +54,11 @@ inline std::string certificate(const std::string &folder) {
         X509_gmtime_adj(X509_getm_notBefore(x), -86400);
         X509_gmtime_adj(X509_getm_notAfter(x), 86400L * 7300);
         X509_set_pubkey(x, pair);
-        X509_NAME_add_entry_by_txt(X509_get_subject_name(x), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>("MacFrames headset"), -1, -1, 0);
-        X509_set_issuer_name(x, X509_get_subject_name(x));
+        X509_NAME *name = X509_NAME_new();   // (made apart: OpenSSL 4 doesn't let the certificate's own be changed)
+        X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>("MacFrames headset"), -1, -1, 0);
+        X509_set_subject_name(x, name);
+        X509_set_issuer_name(x, name);
+        X509_NAME_free(name);
         bool ok = pair && X509_sign(x, pair, EVP_sha256());
         if (FILE *f = ok ? fopen((key + ".new").c_str(), "w") : nullptr) { ok = PEM_write_PrivateKey(f, pair, nullptr, nullptr, 0, nullptr, nullptr); ok = !fclose(f) && ok; } else ok = false;
         if (FILE *f = ok ? fopen((cert + ".new").c_str(), "w") : nullptr) { ok = PEM_write_X509(f, x); ok = !fclose(f) && ok; } else ok = false;

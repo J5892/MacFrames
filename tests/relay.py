@@ -4,7 +4,7 @@
 import socket, sys, threading, time
 listen, target, rate = map(int, sys.argv[1:])
 server = socket.socket(); server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-server.bind(("127.0.0.1", listen)); server.listen(4)
+server.bind(("127.0.0.1", listen)); server.listen(4); print("ready", flush=True)
 def pump(a, b, rate):
     due = time.monotonic()
     try:
