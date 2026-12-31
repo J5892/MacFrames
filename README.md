@@ -25,7 +25,8 @@ Pick a window from a grid of live previews, put it where you like, and click, sc
 
 ![Four Mac windows around you in the headset: Discord, Visual Studio Code, Chrome and Calculator, each a panel of its own](docs/panels.jpg)
 
-https://github.com/user-attachments/assets/abb4645b-cb78-4efc-81a1-9c496aa6653f
+https://github.com/user-attachments/assets/a550294f-5259-4edf-98f7-df2ca6e6a977
+
 
 
 
@@ -124,6 +125,8 @@ On the Mac, quit MacFrames, then delete it from Applications, and `~/Library/App
 - [Building and testing](docs/development.md)
 
 ## Credits
+
+Lots of vibe coding, and a bit of regular coding.
 
 The protocol and its rules for resizing and hidden panels are from utrack's [KWin Window Stream](https://github.com/utrack/kwin-window-stream) (MIT). The headset app's decoder is cut down from Frametop's (MIT, `headset/LICENSE-frametop`). The few lines that bring one exact window to the front on the Mac are from [Frame Control](https://github.com/saphid/frame-control) (MIT, `Sources/LICENSE-frame-control`), which can also show Mac windows in the headset.
 
