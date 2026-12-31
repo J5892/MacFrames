@@ -15,7 +15,8 @@ Pick a window from a grid of live previews, put it where you like, and click, sc
 
 ![Four Mac windows around you in the headset: Discord, Visual Studio Code, Chrome and Calculator, each a panel of its own](docs/panels.jpg)
 
-<!-- the video goes here: drag demo.mp4 into this file on github.com -->
+https://github.com/user-attachments/assets/abb4645b-cb78-4efc-81a1-9c496aa6653f
+
 
 - **Separate windows**, as many as you like, not one big picture of your screen.
 - **Straight from your Mac to the headset**, over your own network. No account and no server in between.
