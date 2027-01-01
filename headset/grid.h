@@ -3,7 +3,7 @@
 
 #include <turbojpeg.h>
 
-struct Listed { std::string id, title, app; int width, height; bool minimized, elsewhere; };
+struct Listed { std::string id, title, app; int width, height; bool minimized, elsewhere; int menus = -1; };   // menus: whether its app's menus are on top of it (-1: this Mac can't)
 
 // Without emoji: their font has one size, far bigger than the text around them.
 static std::string worded(const std::string &s) {
@@ -28,7 +28,7 @@ static std::vector<Listed> listed(json_t *j) {
     json_array_foreach(json_object_get(j, "windows"), i, w) {
         found.push_back({text(w, "id"), worded(text(w, "title")), text(w, "app"), int(json_integer_value(json_object_get(w, "width"))),
                          int(json_integer_value(json_object_get(w, "height"))), bool(json_is_true(json_object_get(w, "minimized"))),
-                         bool(json_is_true(json_object_get(w, "elsewhere")))});
+                         bool(json_is_true(json_object_get(w, "elsewhere"))), json_is_boolean(json_object_get(w, "menus")) ? int(json_is_true(json_object_get(w, "menus"))) : -1});
     }
     // An app's windows in the order they were opened, so nothing moves when another comes to the front.
     std::stable_sort(found.begin(), found.end(), [](const Listed &a, const Listed &b) {
@@ -460,7 +460,7 @@ static int pick(const char *self) {
         }
         for (const std::string &app : hidden.apps) {
             const auto n = std::count_if(feed.windows.begin(), feed.windows.end(), [&](const Listed &one) { return one.app == app; });
-            out.push_back({"", !n ? "Not open" : n == 1 ? "1 window" : std::to_string(n) + " windows", app, 0, 0, false, false});
+            out.push_back({"", !n ? "Not open" : n == 1 ? "1 window" : std::to_string(n) + " windows", app, 0, 0, false, false, -1});
         }
         std::stable_sort(out.begin(), out.end(), [](const Listed &a, const Listed &b) { return SDL_strcasecmp(a.app.c_str(), b.app.c_str()) < 0; });
         return out;
@@ -500,6 +500,13 @@ static int pick(const char *self) {
     auto button = [&](int i) -> SDL_FRect {   // a card's own button, on its picture
         const float left = kSide + float(i % columns) * (card + kGap), top = kTop + float(i / columns) * row - scroll;
         return {left + kPad + 8, top + kPad + 8, wide(away ? "Show app" : "Hide app", 17) + 28, 38};
+    };
+
+    // And under it, one for the app's menus on top of its windows.
+    const auto menusSay = [](const Listed &one) { return one.menus ? "Hide menu bar" : "Show menu bar"; };
+    auto second = [&](int i, const Listed &one) -> SDL_FRect {
+        const SDL_FRect at = button(i);
+        return one.menus < 0 || away ? SDL_FRect{} : SDL_FRect{at.x, at.y + at.h + 6, wide(menusSay(one), 17) + 28, at.h};
     };
 
     for (bool open = true; open;) {
@@ -552,6 +559,12 @@ static int pick(const char *self) {
                 if (const int i = click ? at(x, y) : -1; i >= 0) {
                     const Listed one = cards()[size_t(i)];
                     if (away || within(button(i), x, y)) { hidden.set(one.app, !away); break; }
+                    if (within(second(i, one), x, y)) {
+                        feed.orders.push_back("menus " + one.id + (one.menus ? " 0" : " 1"));
+                        for (Listed &other : feed.windows) if (other.app == one.app && other.menus >= 0) other.menus = !one.menus;
+                        feed.hurry = true;
+                        break;
+                    }
                     launch(self, one);
                     feed.open.insert(one.id);
                 }
@@ -612,6 +625,10 @@ static int pick(const char *self) {
                     const SDL_FRect at = button(i);
                     box(at, away || within(at, x, y) ? kAccent : kPill, 14);
                     write(away ? "Show app" : "Hide app", 17, true, kWhite, at.x + 14, at.y + 8, at.w);
+                    if (const SDL_FRect it = second(i, one); it.w > 0) {
+                        box(it, within(it, x, y) ? kAccent : kPill, 14);
+                        write(menusSay(one), 17, true, kWhite, it.x + 14, it.y + 8, it.w);
+                    }
                 }
                 const float foot = in.y + in.h + 14;
                 float words = in.x + 4;

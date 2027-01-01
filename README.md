@@ -21,6 +21,7 @@ Pick a window from a grid of live previews, put it where you like, and click, sc
 - **Quick.** Up to 60 pictures a second, encoded and decoded by hardware.
 - **One pointer for all panels.** Move your Mac's mouse past a window's edge and into the panel next to it, even if that window is on another display or desktop.
 - **Look to point.** Look at another panel, move the mouse, and the pointer is there.
+- **Menus on the windows**, if you want them: an app's menus and the menu bar's icons, in a strip on top of its panel.
 - **Paired once**, with a six-digit code. After that they find each other.
 
 ![Four Mac windows around you in the headset: Discord, Visual Studio Code, Chrome and Calculator, each a panel of its own](docs/panels.jpg)
@@ -85,7 +86,8 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 
 ## Good to know
 
-- There's no sound yet, and the Mac's menu bar isn't shown.
+- There's no sound yet.
+- To have an app's menus on top of its windows, point at one of them in the grid and choose **Show menu bar**. The menus really open on the Mac, at the top of its screen, and are shown in the panel. Move your Mac's pointer up past the top of the window to get to them.
 - The Mac has one pointer and one keyboard focus, so clicking in a panel brings that window to the front on the Mac too.
 - A paired headset can see and control every window of your Mac and press any key, so only pair your own. To take that away, choose **Forget** next to its name in the Mac app's menu.
 - **Close all**, at the top of the grid, closes every panel in the headset. **Close all panels** in the Mac app's menu does the same. The windows stay open on the Mac.
@@ -96,7 +98,6 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 
 ## Planned
 
-- **The Mac's menu bar**, on top of the windows you choose.
 - **Bluetooth keyboards** connected to the headset, for typing in the panels.
 - **Panels in the window's shape**, without the empty space beside it.
 - **Sound** (low priority).

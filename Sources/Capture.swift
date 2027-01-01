@@ -27,7 +27,8 @@ enum Asking {
 
 protocol Source: AnyObject {
     func start(width: Int, height: Int, fps: Int, shown: CGSize) async throws
-    func follow(_ window: WindowInfo, popups: [WindowInfo]) async
+    func follow(_ popups: [Placed]) async
+    func lid(_ picture: CIImage?)
     func cursor(_ on: Bool)
     func stop()
 }
@@ -41,15 +42,16 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     private let onImage: (CVPixelBuffer) -> Void
     private let onEnd: (String) -> Void
     private var stream: SCStream?, settings: SCStreamConfiguration?
+    private let top: Double                                                  // what the strip on top of it takes, in points
     private var size = (width: 0, height: 0, fps: 60), part = CGSize.zero   // the picture, and the part of the window in it
     // On `queue`: the window's last picture, and what lies over it, front to back.
-    private var base: CVPixelBuffer?, over: [Popup] = [], stopped = false, looks = 0, pointed = true
+    private var base: CVPixelBuffer?, over: [Popup] = [], stopped = false, looks = 0, pointed = true, strip: CIImage?
     private var pool: CVPixelBufferPool?, transfer: VTPixelTransferSession?
     private lazy var drawing = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
     /// onImage and onEnd run on `queue`.
-    init(_ window: WindowInfo, queue: DispatchQueue, onImage: @escaping (CVPixelBuffer) -> Void, onEnd: @escaping (String) -> Void) {
-        self.window = window; self.queue = queue; self.onImage = onImage; self.onEnd = onEnd
+    init(_ window: WindowInfo, top: Double, queue: DispatchQueue, onImage: @escaping (CVPixelBuffer) -> Void, onEnd: @escaping (String) -> Void) {
+        self.window = window; self.top = top; self.queue = queue; self.onImage = onImage; self.onEnd = onEnd
     }
 
     private static func content() async throws -> SCShareableContent {
@@ -61,11 +63,15 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         guard let target = try await Self.content().windows.first(where: { $0.windowID == window.id }) else {
             throw WireError("The selected window has closed")
         }
-        size = (width, height, fps); part = shown
+        size = (width, height, fps); part = CGSize(width: shown.width, height: shown.height - top)
         let c = Self.config(width, height, fps)
         c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         c.sourceRect = CGRect(origin: .zero, size: part)
+        if top > 0 {
+            let above = (top * Double(width) / part.width).rounded()
+            c.destinationRect = CGRect(x: 0, y: above, width: Double(width), height: Double(height) - above)
+        }
         let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream; settings = c
@@ -87,21 +93,24 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
         return c
     }
 
-    func follow(_ now: WindowInfo, popups: [WindowInfo]) async {
+    /// The strip's picture, as wide as the stream. On `queue`.
+    func lid(_ picture: CIImage?) { strip = picture; redraw() }
+
+    func follow(_ popups: [Placed]) async {
         let (had, look) = queue.sync { looks += 1; return (over, looks) }
         guard !popups.isEmpty || !had.isEmpty, part.width > 0 else { return }
         let scale = Double(size.width) / part.width
-        let new = popups.filter { p in !had.contains { $0.id == p.id } }
+        let new = popups.filter { p in !had.contains { $0.id == p.window.id } }
         let windows = new.isEmpty ? [] : (try? await Self.content().windows) ?? []
         var next: [Popup] = []
         for p in popups {
-            let place = p.frame.offsetBy(dx: -now.frame.minX, dy: -now.frame.minY)
-            if let popup = had.first(where: { $0.id == p.id }) {
-                popup.resize(to: p.frame.size, scale: scale)
+            let place = p.place
+            if let popup = had.first(where: { $0.id == p.window.id }) {
+                popup.resize(to: p.window.frame.size, scale: scale)
                 queue.async { popup.place = place }
                 next.append(popup)
-            } else if let w = windows.first(where: { $0.windowID == p.id }) {
-                let popup = Popup(w, id: p.id, place: place, scale: scale, fps: size.fps, pointed: queue.sync { pointed }, queue: queue) { [weak self] in self?.redraw() }
+            } else if let w = windows.first(where: { $0.windowID == p.window.id }) {
+                let popup = Popup(w, id: p.window.id, size: p.window.frame.size, place: place, scale: scale, fps: size.fps, pointed: queue.sync { pointed }, queue: queue) { [weak self] in self?.redraw() }
                 next.append(popup)
             }
         }
@@ -141,16 +150,17 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     private func drawn(on base: CVPixelBuffer) -> CVPixelBuffer {
         let whole = CGRect(x: 0, y: 0, width: size.width, height: size.height), scale = Double(size.width) / max(1, part.width)
         // (Core Image counts from the bottom left)
-        let parts = over.reversed().compactMap { p -> (CIImage, CGRect)? in
+        var parts = over.reversed().compactMap { p -> (CIImage, CGRect)? in
             p.drawnAt = p.place
             guard let image = p.image else { return nil }
-            let r = CGRect(x: p.place.minX * scale, y: Double(size.height) - p.place.maxY * scale, width: p.place.width * scale, height: p.place.height * scale)
+            let r = CGRect(x: p.place.minX * scale, y: Double(size.height) - (p.place.maxY + top) * scale, width: p.place.width * scale, height: p.place.height * scale)
             let seen = r.intersection(whole)
             guard !seen.isNull, seen.width >= 1, seen.height >= 1 else { return nil }
             let picture = CIImage(cvPixelBuffer: image, options: [.colorSpace: NSNull()])
             return (picture.transformed(by: CGAffineTransform(scaleX: r.width / picture.extent.width, y: r.height / picture.extent.height))
                 .transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY)), seen)
         }
+        if let strip { parts.append((strip.transformed(by: CGAffineTransform(translationX: 0, y: Double(size.height) - strip.extent.height)), CGRect(x: 0, y: Double(size.height) - strip.extent.height, width: Double(size.width), height: strip.extent.height))) }
         guard !parts.isEmpty else { return base }
         if pool == nil {
             CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey: size.width,
@@ -184,7 +194,7 @@ final class WindowCapture: NSObject, Source, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, self.stream != nil, let image = sample.picture else { return }
         base = image
-        onImage(over.isEmpty ? image : drawn(on: image))
+        onImage(over.isEmpty && strip == nil ? image : drawn(on: image))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -203,8 +213,8 @@ private final class Popup: NSObject, SCStreamOutput {
     private let fps: Int, queue: DispatchQueue, onChange: () -> Void
     private var pointed: Bool
 
-    init(_ window: SCWindow, id: CGWindowID, place: CGRect, scale: Double, fps: Int, pointed: Bool, queue: DispatchQueue, onChange: @escaping () -> Void) {
-        self.id = id; self.place = place; size = place.size; self.scale = scale; filter = SCContentFilter(desktopIndependentWindow: window); self.fps = fps; self.pointed = pointed; self.queue = queue; self.onChange = onChange
+    init(_ window: SCWindow, id: CGWindowID, size: CGSize, place: CGRect, scale: Double, fps: Int, pointed: Bool, queue: DispatchQueue, onChange: @escaping () -> Void) {
+        self.id = id; self.place = place; self.size = size; self.scale = scale; filter = SCContentFilter(desktopIndependentWindow: window); self.fps = fps; self.pointed = pointed; self.queue = queue; self.onChange = onChange
         super.init()
         let stream = SCStream(filter: filter, configuration: config(scale), delegate: nil)
         try? stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -312,7 +322,8 @@ final class PatternSource: Source {
         self.timer = timer
     }
 
-    func follow(_ window: WindowInfo, popups: [WindowInfo]) async {}
+    func follow(_ popups: [Placed]) async {}
+    func lid(_ picture: CIImage?) {}
     func cursor(_ on: Bool) {}
     func stop() { timer?.cancel(); timer = nil }
 

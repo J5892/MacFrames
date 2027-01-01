@@ -28,6 +28,8 @@ final class Session {
     private var uuid = ""
     private var fps = 60, maxBitrate = 20_000_000
     private var size = (width: 0, height: 0)
+    private var strip: Strip?, stripReadAt = 0.0, stripWaits = false   // the app's menus on top of the window
+    private var screen: CGSize?              // what the headset draws the window on, if it's this project's own app
     private var source: Source?, encoder: Encoder?
     private var sequence = 0                 // counts captures: what comes from an old one is dropped
     private var input: Input?
@@ -109,7 +111,7 @@ final class Session {
         activity = nil
         link.close(why)
         if kind == .pair { pairing.leave(self); proved?(false); proved = nil }
-        if pointer { let id = number; DispatchQueue.main.async { Pointer.shared.remove(id) } }
+        if pointer { let id = number; DispatchQueue.main.async { Pointer.shared.strip(id, nil, on: nil); Pointer.shared.remove(id) } }
         onEnd(self)
     }
 
@@ -174,6 +176,11 @@ final class Session {
         if kind == .grid, type == "C" {
             let words = String(decoding: body, as: UTF8.self).split(separator: " ")
             if words == ["again"] { return look() }
+            // "menus {a window's id} 1", for all windows of its app
+            if pointer, words.count == 3, words[0] == "menus", ["0", "1"].contains(words[2]) {
+                if let w = WindowInfo.find(String(words[1])) { Strip.set(w.app, words[2] == "1") }
+                return
+            }
             // "pointer across 1", "pointer gaze 0"
             guard pointer, words.count == 3, words[0] == "pointer", ["across", "gaze"].contains(words[1]), ["0", "1"].contains(words[2]) else { throw WireError("Expected a request") }
             let (across, on) = (words[1] == "across", words[2] == "1")
@@ -193,7 +200,7 @@ final class Session {
         default:
             guard let window else { return }  // (the test picture takes no input)
             lastInput = now()
-            let input = self.input ?? Input(window, video: size)
+            let input = self.input ?? Input(window, video: size, strip: strip, screen: screen)
             self.input = input
             Input.queue.async { [weak self] in
                 do { try input.handle(text) } catch { self?.queue.async { self?.fail("\(error)") } }
@@ -212,8 +219,10 @@ final class Session {
         }
         guard numbers.count == words.count - 1, numbers.allSatisfy({ $0.isFinite && abs($0) < 100 }) else { throw WireError("Invalid place") }
         if words[0] == "place" {
-            guard let panel = Panel(numbers) else { throw WireError("Invalid place") }
-            DispatchQueue.main.async { Pointer.shared.place(id, panel) }
+            guard var panel = Panel(numbers) else { throw WireError("Invalid place") }
+            if strip != nil, let window { panel.up *= window.frame.height / outer(window.frame.size).height }   // (the window's own part)
+            let placed = panel
+            DispatchQueue.main.async { Pointer.shared.place(id, placed) }
         } else {
             guard numbers.count == 6 else { throw WireError("Invalid gaze") }
             let eye = SIMD3(numbers.prefix(3)), way = SIMD3(numbers.suffix(3))
@@ -267,10 +276,11 @@ final class Session {
     }
 
     private func described(_ shareable: [(window: WindowInfo, minimized: Bool)]) -> [[String: Any]] {
+        let choice = kind == .grid && pointer && AX.allowed
         var windows: [[String: Any]] = shareable.map { w, minimized in
             let size = Wire.streamSize(w.frame.size, scale: options.scale)
             return ["id": w.uuid, "title": w.title.isEmpty ? w.app : w.title, "app": w.app,
-                    "width": size.width, "height": size.height, "minimized": minimized, "elsewhere": !w.onScreen && !minimized]
+                    "width": size.width, "height": size.height, "minimized": minimized, "elsewhere": !w.onScreen && !minimized].merging(choice ? ["menus": Strip.isOn(w.app)] : [:]) { $1 }
         }
         if options.pattern {
             windows.append(["id": PatternSource.uuid, "title": "Test picture", "app": "MacFrames",
@@ -354,6 +364,8 @@ final class Session {
         }
         kind = .stream
         pointer = request["pointer"] as? Int == 1
+        if pointer, let w = request["width"] as? Int, let h = request["height"] as? Int, (640...8192).contains(w), (480...8192).contains(h) { screen = CGSize(width: w, height: h) }
+        setStrip()
         log("connection \(number): streaming a window of \(window?.app ?? "the test picture") at up to \(fps) fps, \(bitrate) kbit/s")
         startCapture()
         if pointer, let window {
@@ -367,10 +379,59 @@ final class Session {
         self.timer = timer
     }
 
+    private static let reading = DispatchQueue(label: "menus", qos: .userInitiated)
+
+    /// The menus are on top of the window, or not, as was chosen in the grid. Only for this project's own headset app.
+    private func setStrip() {
+        guard pointer, let window, Strip.isOn(window.app), AX.allowed else {
+            if strip != nil { strip = nil; let id = number; DispatchQueue.main.async { Pointer.shared.strip(id, nil, on: nil) } }
+            return
+        }
+        guard strip == nil else { return }
+        let s = Strip(window.pid) { [weak self] in self?.queue.async { self?.drawStripSoon() } }
+        strip = s; stripReadAt = now()
+        let id = number
+        DispatchQueue.main.async { Pointer.shared.strip(id, s, on: window) }
+        Self.reading.async { s.read() }
+    }
+
+    /// Pixels for each point, for a picture of that size in points.
+    private func scale(_ points: CGSize) -> Double { Wire.fitting(points, scale: options.scale, screen: screen) }
+
+    /// Soon: the pointer can change it a hundred times a second.
+    private func drawStripSoon() {
+        guard !stripWaits else { return }
+        stripWaits = true
+        queue.asyncAfter(deadline: .now() + 0.012) { [weak self] in self?.stripWaits = false; self?.drawStrip() }
+    }
+
+    private func drawStrip() {
+        guard let strip, let source, let window else { return }
+        let points = outer(window.frame.size), scale = Double(size.width) / Wire.shown(points, scale: scale(points)).width
+        source.lid(strip.picture(scale: scale, pixels: (size.width, Int((Strip.height * scale).rounded()))))
+    }
+
+    /// What the headset shows of a window of that size.
+    private func outer(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: size.height + (strip == nil ? 0 : Strip.height)) }
+
+    /// An app's windows were given one, or not any more.
+    func stripChanged() {
+        queue.async {
+            if self.kind == .grid, !self.ended { return self.look() }
+            guard self.kind == .stream, !self.ended, self.window != nil else { return }
+            let had = self.strip != nil
+            self.setStrip()
+            guard had != (self.strip != nil) else { return }
+            if let input = self.input { Input.queue.async { input.release() } }
+            self.input = nil
+            if self.source != nil { self.startCapture() }
+        }
+    }
+
     private func startCapture() {
         stopCapture()
-        let points = window?.frame.size ?? PatternSource.size
-        size = Wire.streamSize(points, scale: window == nil ? 1 : options.scale)
+        let points = window.map { outer($0.frame.size) } ?? PatternSource.size
+        size = Wire.streamSize(points, scale: window == nil ? 1 : scale(points))
         settling = nil
         // The display must stay on: macOS draws nothing on one that sleeps.
         if activity == nil {
@@ -385,13 +446,14 @@ final class Session {
         let mine = sequence
         let onImage: (CVPixelBuffer) -> Void = { [weak self] in self?.captured($0, mine) }
         let source: Source = window.map { w in
-            WindowCapture(w, queue: queue, onImage: onImage) { [weak self] why in
+            WindowCapture(w, top: strip == nil ? 0 : Strip.height, queue: queue, onImage: onImage) { [weak self] why in
                 guard let self, self.sequence == mine else { return }
                 self.fail(WindowInfo.one(w.id) == nil ? "The selected window has closed" : "The Mac stopped the capture: \(why)")
             }
         } ?? PatternSource(queue: queue, noise: options.noise, onImage: onImage)
         self.source = source
-        let (width, height, fps) = (size.width, size.height, fps), shown = Wire.shown(points, scale: options.scale)
+        if let strip, let window { strip.fit(window.frame.width); drawStrip() }
+        let (width, height, fps) = (size.width, size.height, fps), shown = Wire.shown(points, scale: scale(points))
         Task { [weak self] in
             do { try await source.start(width: width, height: height, fps: fps, shown: shown) } catch {
                 self?.queue.async { if self?.sequence == mine { self?.fail((error as? WireError)?.description ?? error.localizedDescription) } }
@@ -536,7 +598,7 @@ final class Session {
         guard let old = window else { return }
         guard let window = WindowInfo.one(old.id), window.pid == old.pid else { return fail("The selected window has closed") }
         guard source != nil else { self.window = window; return }
-        if Wire.streamSize(window.frame.size, scale: options.scale) != size {
+        if Wire.streamSize(outer(window.frame.size), scale: scale(outer(window.frame.size))) != size {
             if settling?.size != window.frame.size { settling = (window.frame.size, t) }
             if t - settling!.since >= 0.2 {
                 self.window = window
@@ -547,17 +609,19 @@ final class Session {
             settling = nil
         }
         self.window = window
+        if let strip, t - stripReadAt > (strip.isOpen ? 30 : 2) { stripReadAt = t; Self.reading.async { strip.read() } }
         if !following || t - followedAt > 3, let source {   // (nor may one look that hangs be the last)
             following = true; followedAt = t
             let list = window.onScreen ? WindowInfo.all(onScreen: true) : []
-            let popups = WindowInfo.popups(over: window, in: list)
+            let menus = strip?.follow(list, over: window.frame.size) ?? []
+            let popups = WindowInfo.popups(over: window, in: list).filter { p in !menus.contains { $0.window.id == p.id } }
             let p = pointer0, held = Pointer.window
             // Only off where it's over this window but in another, so that it's there at once wherever it comes.
             source.cursor(!window.frame.contains(p) || held == window.id || (held == nil && window.has(p, with: popups, in: list)))
-            keepDrawing(window, !popups.isEmpty || WindowInfo.covered(window, in: list))
-            let mine = sequence
+            keepDrawing(window, !popups.isEmpty || !menus.isEmpty || WindowInfo.covered(window, in: list))
+            let mine = sequence, placed = menus.reversed() + popups.map { Placed(window: $0, place: $0.frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)) }
             Task { [weak self] in
-                await source.follow(window, popups: popups)
+                await source.follow(placed)
                 self?.queue.async { if self?.sequence == mine { self?.following = false } }
             }
         }

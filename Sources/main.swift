@@ -86,7 +86,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         log("started: Screen Recording \(CGPreflightScreenCaptureAccess() ? "allowed" : "not allowed"), \(Permission.inputName) \(AX.allowed ? "allowed" : "not allowed")")
         server.start()
         Pointer.shared.onChange = { [server] in server.sessions.forEach { $0.pointerChanged(Pointer.shared.state) } }
-        if !headless { Pointer.shared.remember(); Pointer.shared.shortcuts() }
+        Strip.changed = { [server] in server.sessions.forEach { $0.stripChanged() } }
+        if !headless { Strip.remember(); Pointer.shared.remember(); Pointer.shared.shortcuts() }
         if !headless { Updates.start(idle: { [server] in server.sessions.isEmpty && !NSApp.windows.contains { $0.isVisible && $0.canBecomeKey } }) }
         if !headless, !SetupWindow.done || !UserDefaults.standard.bool(forKey: "welcomed") {
             UserDefaults.standard.set(true, forKey: "welcomed")
