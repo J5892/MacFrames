@@ -30,7 +30,10 @@ enum Wire {
     /// that one the laser can't reach. (Taken from the window's full pixels, so on a Retina display it's as sharp.)
     static func fitting(_ size: CGSize, scale: Double, screen: CGSize?) -> Double {
         guard let screen, size.width > 0, size.height > 0 else { return scale }
-        return min(scale, screen.width / size.width, screen.height / size.height)
+        // A little less than all of it. gamescope (3.16.30) takes a window that's exactly as high or as wide as its screen
+        // for one that fills it: the panel then has the window's shape, but a laser in it is still moved by the edges it
+        // would have had, so the pointer is that far to the left of it, or above.
+        return min(scale, (screen.width - 4) / size.width, (screen.height - 4) / size.height)
     }
 
     /// The stream's size for a window: its size in points times `scale`, even (4:2:0) and within

@@ -120,6 +120,10 @@ const main = async () => {
       const [strip, red, green, blue] = out.split('\n').filter(l => l.startsWith('part')).map(l => l.split(' ').slice(1).map(Number))
       assert(Math.max(...strip) < 70 && strip[2] > 25, 'the strip is ' + strip); assert(red[0] > 200 && green[1] > 200 && blue[2] > 200, 'the window is ' + [red, green, blue].join(' | ')); return `${m.width}x${m.height}`
     })
+    await check('one too tall for the headset\'s screen is made smaller than that, not just as tall', async () => {
+      const d = await open(); d.send('J', { version: 1, window: id, width: 1280, height: 600, fps: 60, bitrate: 30000, pointer: 1 }); const j = json(await d.next()); d.close(); assert(!j.error, j.error)
+      assert(j.height < 599 && j.height > 590, j.height + ' high'); assert(Math.abs(j.width / j.height - m.width / m.height) < .01, 'another shape'); return `${j.width}x${j.height}`
+    })
     await check('and off again while it is shown', async () => {
       await g.collect(1500); b.packets.length = 0; g.send('C', `menus ${id} 0`); const j = (await b.collect(1500)).filter(p => p.type === 'J').map(json).find(j => j.width); assert(j, 'no new size'); assert.deepEqual([j.width, j.height], [meta.width, meta.height])
     })
