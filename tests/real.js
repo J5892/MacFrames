@@ -91,6 +91,12 @@ const main = async () => {
     await check('a click there opens the menu, and it shows on the window', async () => {
       b.packets.length = 0; const r = await mouse('click'); await sleep(500); menu = (await mouse('by 0 0')).menus[0]; assert(menu, 'no menu is open: ' + JSON.stringify(r)); const v = await b.collect(900); fs.writeFileSync(`${dir}/cursor.hevc`, Buffer.concat(v.filter(p => p.type === 'V').map(p => p.data))); return `at ${menu}`
     })
+    await check('out of the menu it goes into the window, and back into the menu from there', async () => {
+      const inWindow = p => p.x >= place.x && p.x < place.x + place.w && p.y >= place.top && p.y < place.top + place.h, inMenu = p => p.x >= menu[0] && p.x < menu[0] + menu[2] && p.y >= menu[1] && p.y < menu[1] + menu[3]
+      await mouse(`to ${menu[0] + 60} ${menu[1] + 30}`); await sleep(200); await mouse(`to ${menu[0] + menu[2] - 6} ${menu[1] + 30}`); await sleep(200); await mouse('by 20 0'); await sleep(200); const out = await mouse('by 2 0')
+      assert(inWindow(out) && !inMenu(out), `it is at ${[out.x, out.y]}, the window ${[place.x, place.top, place.w, place.h]}`); assert.equal(out.menus.length, 1, 'the menu is gone')
+      await mouse('by -40 0'); await sleep(200); const back = await mouse('by -1 0'); assert(inMenu(back), `and then at ${[back.x, back.y]}, the menu ${menu}`); return `${[out.x, out.y]}, then ${[back.x, back.y]}`
+    })
     await check('it goes down into the menu and picks from it', async () => { await mouse(`to ${menu[0] + 60} ${menu[1] + menu[3] - 14}`); await sleep(200); tell('clear'); await mouse('click'); await sleep(500); assert.equal((await mouse('by 0 0')).menus.length, 0, 'the menu is still open') })
     await check('and after that it is back in the window', async () => { const p = await mouse('by 0 6'); assert(p.x >= place.x && p.x < place.x + place.w && p.y >= place.top && p.y < place.top + place.h, 'it is at ' + [p.x, p.y]) })
     const send = s => b.send('C', s)

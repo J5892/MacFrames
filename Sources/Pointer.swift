@@ -115,11 +115,15 @@ final class Pointer {
                 return true
             }
             strip.pointer(at: nil, on: bar)
-            if strip.isOpen { return true }              // (in its menu, or on the way there)
+            if strip.isOpen, strip.holds(p) ?? true { return true }   // (in its menu, or on the way there)
             onBar = nil; inside = on.session
             let below: CGFloat = min(20, max(0, p.y - bar.maxY))
-            let to = strip.back(p) ?? CGPoint(x: CGFloat(on.x), y: below + 4)
-            jump(to: CGPoint(x: f.minX + min(max(to.x, 3), f.width - 4), y: f.minY + min(max(to.y, 3), f.height - 4)))
+            let at = strip.back(p, from: last) ?? CGPoint(x: CGFloat(on.x), y: below + 4)
+            let to = CGPoint(x: f.minX + min(max(at.x, 3), f.width - 4), y: f.minY + min(max(at.y, 3), f.height - 4))
+            // The menu stays open, as it does on the Mac. Where the real one covers that place in the real window, the
+            // pointer would be back in it: then it goes on from where it is.
+            if strip.isOpen, strip.has(to), f.contains(p) { return true }
+            jump(to: to)
             return true
         }
         onBar = nil

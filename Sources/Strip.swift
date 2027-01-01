@@ -222,10 +222,15 @@ final class Strip {
     func inside(_ p: CGPoint) -> CGPoint? { if p.y >= 0, case .open(let real) = hit(p) { return real }; return nil }
     /// Whether that's in one of the real menus that are open.
     func has(_ p: CGPoint) -> Bool { lock.withLock { menus.contains { $0.window.frame.contains(p) } } }
-    /// Out of a real menu that was open: the same place here, from the window's top left.
-    func back(_ p: CGPoint) -> CGPoint? {
+    /// The same with what's between it and the bar. Nil if none has shown up yet.
+    func holds(_ p: CGPoint) -> Bool? {
+        lock.withLock { menus.isEmpty ? nil : menus.contains { let f = $0.window.frame; return CGRect(x: f.minX, y: f.minY - 12, width: f.width, height: f.height + 12).contains(p) } }
+    }
+    /// Out of a real menu, where the pointer was just now: the same place here, from the window's top left.
+    func back(_ p: CGPoint, from last: CGPoint) -> CGPoint? {
         lock.withLock {
-            guard let m = (menus + were).last(where: { $0.window.frame.insetBy(dx: -6, dy: -6).contains(p) }) else { return nil }
+            let all = menus + were
+            guard let m = all.last(where: { $0.window.frame.contains(last) }) ?? all.last(where: { $0.window.frame.insetBy(dx: -6, dy: -6).contains(p) }) else { return nil }
             let k = m.place.width / m.window.frame.width
             return CGPoint(x: m.place.minX + (p.x - m.window.frame.minX) * k, y: m.place.minY + (p.y - m.window.frame.minY) * k)
         }
