@@ -98,6 +98,7 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 
 - **The Mac's menu bar**, on top of the windows you choose.
 - **Bluetooth keyboards** connected to the headset, for typing in the panels.
+- **Panels in the window's shape**, without the empty space beside it.
 - **Sound** (low priority).
 
 ## Update or remove
