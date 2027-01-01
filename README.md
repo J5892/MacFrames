@@ -27,12 +27,6 @@ Pick a window from a grid of live previews, put it where you like, and click, sc
 
 https://github.com/user-attachments/assets/a550294f-5259-4edf-98f7-df2ca6e6a977
 
-
-
-
-
-
-
 Free and open source. Not affiliated with Apple, Valve or Frametop.
 
 ## What you need
@@ -85,7 +79,6 @@ Neither way needs a password. (Opening the file instead makes SteamOS's store in
 | The headset can't find your Mac | Check that MacFrames is open on the Mac, that the Mac is awake, and that both are on the same network. Guest networks often keep devices apart. |
 | Windows have no picture | Allow Screen Recording: **Finish setting up…** in the Mac app's menu. |
 | Clicks and typing do nothing | Allow Accessibility (macOS 27 has other names for it, see above), in the same place. On macOS 27.3 or later, allow it for all apps: with **Choose Apps**, clicks only work in the apps you pick. |
-| It worked until you updated the Mac app | Allow both permissions again, in the same place. macOS wants that once for the update to 0.4.8, the first one signed with an Apple developer account, and not for later ones. |
 | Only some windows fail | Hold Option while you open the Mac app's menu and choose **Offer a test picture**. If that window works in the headset, the connection is fine. |
 
 The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.var/app/io.github.j5892.MacFrames/cache/macframes.log` on the headset.
@@ -103,13 +96,13 @@ The logs say more: `~/Library/Logs/MacFrames/macframes.log` on the Mac, and `~/.
 
 ## Planned
 
-- **The Mac's menu bar**, perhaps as a panel of its own that grows when a menu opens from it.
+- **The Mac's menu bar**, on top of the windows you choose.
 - **Bluetooth keyboards** connected to the headset, for typing in the panels.
 - **Sound** (low priority).
 
 ## Update or remove
 
-**Update** the Mac app from its menu, and the headset app with the **Update** button at the top of the grid. Both show up when there's a newer version. With **Update when nothing is open in the headset** in the menu, the Mac app does it by itself. Installing again, the same way as the first time, works too, and has to be done once if you have 0.7.0 or older.
+**Update** the Mac app from its menu, and the headset app with the **Update** button at the top of the grid. Both show up when there's a newer version. With **Update when nothing is open in the headset** in the menu, the Mac app does it by itself. Installing again, the same way as the first time, works too.
 
 To know of new versions, the Mac app asks GitHub once a day. That tells GitHub your address, like opening its page would, and nothing else. You can switch it off in the menu.
 
@@ -138,4 +131,4 @@ The protocol and its rules for resizing and hidden panels are from utrack's [KWi
 
 ## License
 
-MIT, see `LICENSE`. The Flatpak also contains [Jansson](https://github.com/akheron/jansson) (MIT). `headset/decoder.h` is based on code from Frametop, also MIT, with its own notice in `headset/LICENSE-frametop`. `headset/openvr.h` is Valve's, from the [OpenVR SDK](https://github.com/ValveSoftware/openvr) (BSD, `headset/LICENSE-openvr`).
+MIT, see `LICENSE`. The Flatpak also contains [Jansson](https://github.com/akheron/jansson) (MIT). `headset/openvr.h` is Valve's, from the [OpenVR SDK](https://github.com/ValveSoftware/openvr) (BSD, `headset/LICENSE-openvr`).
