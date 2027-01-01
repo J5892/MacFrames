@@ -1,11 +1,8 @@
 Mac app windows as separate panels in a Steam Frame.
 
-An app's menus can now be on top of its windows in the headset.
+Scrolling with a controller's joystick is 5 times faster in the panels and twice as fast in the grid, and still follows how far you push it. A mouse wheel scrolls as before.
 
-- **Show menu bar.** Point at a window in the grid and choose it: that app's panels get a strip with its menus and the menu bar's icons. It works with the laser and with the Mac's own pointer, which goes up past the top of the window into the strip, and back out of an open menu.
-- **Large windows fit.** One that's larger than the headset's screen is made a little smaller, so the laser reaches all of it.
-
-**From 0.8.0**, update with a click: in the Mac app's menu, and with **Update** at the top of the grid in the headset. Update both, for the menus need the new version on each side.
+**From 0.8.0 or later**, update with a click: in the Mac app's menu, and with **Update** at the top of the grid in the headset.
 
 **On the Mac** (Apple silicon, macOS 15 or later): open `MacFrames.dmg`, drag MacFrames to Applications and open it. Its window walks you through the permissions and pairing.
 

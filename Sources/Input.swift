@@ -200,7 +200,10 @@ final class Input {
     /// In wheel notches, down and right positive.
     private func scroll(_ x: Double, _ y: Double) {
         guard AX.allowed, let p = point(), bringUp(at: p) else { return }
-        scrollRest.x += x * 40; scrollRest.y += y * 40
+        // A joystick sends parts of a wheel's steps, about 130 a second and up to 0.24 each when it's pushed all the way. At
+        // a wheel's 40 points for a step that's slow; a wheel's own steps are whole. (Frametop has its own speed.)
+        let step: Double = screen != nil && (x != x.rounded() || y != y.rounded()) ? 200 : 40
+        scrollRest.x += x * step; scrollRest.y += y * step
         let dx = scrollRest.x.rounded(.towardZero), dy = scrollRest.y.rounded(.towardZero)
         guard dx != 0 || dy != 0 else { return }
         scrollRest.x -= dx; scrollRest.y -= dy

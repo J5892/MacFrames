@@ -523,7 +523,7 @@ static int pick(const char *self) {
                 if (pressedAt >= 0) { dragged = std::max({dragged, SDL_fabsf(y - pressedAt), SDL_fabsf(x - pressedX)}); if (dragged > 14) scroll = from + pressedAt - y; }
                 break;
             case SDL_EVENT_WINDOW_MOUSE_LEAVE: x = y = -1; break;
-            case SDL_EVENT_MOUSE_WHEEL: scroll -= e.wheel.y * 80; break;
+            case SDL_EVENT_MOUSE_WHEEL: scroll -= e.wheel.y * (e.wheel.y == SDL_roundf(e.wheel.y) ? 80 : 160); break;   // (a joystick sends parts of steps)
             case SDL_EVENT_KEY_DOWN: if (e.key.key == SDLK_ESCAPE) open = false; else if (e.key.key == SDLK_F5) feed.hurry = true; break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (e.button.button == SDL_BUTTON_LEFT && pressedAt < 0) x = pressedX = e.button.x, y = pressedAt = e.button.y, dragged = 0, from = scroll;
