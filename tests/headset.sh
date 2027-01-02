@@ -79,7 +79,7 @@ ssh "$headset" "cat $there/closing.txt" > "$out/closing.log"; ssh "$headset" "ca
 [ "$(grep -E "^(closed with|ended:)" "$out/menu.log" | tr '\n' ';')" = "closed with the others;ended: 0;" ] && echo "ok    the Mac's menu closes a window" || { echo "FAIL  the Mac's menu closes no window"; cat "$out/menu.log"; bad=1; }
 ssh "$headset" "cat $there/close.txt" > "$out/close.log"; [ "$(grep -c "^ok " "$out/close.log")" = 2 ] && echo "ok    a window closes at once, also when the Mac doesn't answer" || { echo "FAIL  closing a window"; cat "$out/close.log"; bad=1; }
 ssh "$headset" "cat $there/mark" > "$out/mark"
-read -r r g b _ < "$out/mark"; [ "$g" -gt $((r + 40)) ] && echo "ok    a later start knows which windows are open" || { echo "FAIL  a later start doesn't know which windows are open"; bad=1; }
+read -r r g b _ < "$out/mark" || true; [ "${g:-0}" -gt $((${r:-0} + 40)) ] && echo "ok    a later start knows which windows are open" || { echo "FAIL  a later start doesn't know which windows are open"; bad=1; }
 grep -q "^edges: clear;edges: clear;edges: one closed;edges: black again;$" "$out/mark" && echo "ok    the panels' edges are clear until the last one closes" || { echo "FAIL  the panels' edges"; cat "$out/mark"; bad=1; }
 # The clicks, wheel and keys of press.py, as they should reach the Mac. (X can lose a wheel's first notch.)
 want="button 272 1;button 272 0;button 273 1;button 273 0;button 274 1;button 274 0;button 272 1;button 272 0;scroll 0 1;scroll -1 0;scroll 1 0;"
