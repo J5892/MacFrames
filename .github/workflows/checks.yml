@@ -24,7 +24,8 @@ jobs:
     container: archlinux:latest   # (SteamOS is made from Arch)
     timeout-minutes: 20
     steps:
-      - run: pacman -Syu --noconfirm --needed gcc pkgconf sdl3 sdl3_ttf jansson ffmpeg openssl libglvnd mesa libx11 libdrm libjpeg-turbo dbus git
+      - run: pacman -Syu --noconfirm --needed gcc pkgconf sdl3 sdl3_ttf jansson ffmpeg openssl libglvnd mesa libx11 libdrm libjpeg-turbo dbus git python ttf-dejavu xorg-server-xvfb
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: headset/build.sh
+      - run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 -I tests/close.py headset/macframes
