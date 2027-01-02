@@ -12,7 +12,7 @@ trap 'kill $(jobs -p) 2>/dev/null; ssh "$headset" "rm -rf $there"; rm -rf "$work
 node tests/relay-mac.js "$work" > "$work/log" 2>&1 &
 until grep -q ready "$work/log"; do sleep .2; done
 ssh "$headset" "mkdir -p $there"
-scp -q tests/press.py "$work"/client/* "$headset:$there/"
+scp -q tests/press.py tests/close.py "$work"/client/* "$headset:$there/"
 sizes="1728x1078 570x370 1440x2560"
 ssh "$headset" "cd $there; for s in $sizes; do ffmpeg -v error -y -f lavfi -i testsrc2=s=\$s:r=60:d=2 -vf drawbox=x=iw-6:y=ih-6:w=6:h=6:color=red:t=fill,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -c:v libx265 -x265-params aud=1:bframes=0:keyint=600:log-level=error:repeat-headers=1 -f hevc \$s.hevc; done"
 scp -q "$headset:$there/*.hevc" "$work/"
@@ -45,6 +45,8 @@ unseen bash -c 'for i in 3 4 5; do $M $A --port 24531 --window "{0000000$i-4d57-
     for p in $panels; do kill -0 $p 2>/dev/null && echo "still open"; done; kill -0 $grid && echo "the grid stays"; wait $grid; kill $panels 2>/dev/null; echo done' > closing.txt 2>&1 &
 # A window that's closed from the Mac's menu: at once, without a word about it.
 unseen bash -c 'timeout 8 $M $A --port 24541 --window "{0000000c-4d57-8000-0000-000000000000}"; echo "ended: $?"' > menu.txt 2>&1 &
+# A window that's closed while the Mac doesn't answer, and one while it does.
+unseen python3 -I close.py $M > close.txt 2>&1 &
 wait
 # An app is hidden, then the Hidden tab is opened. A later start still leaves the app out, and brings it back from that tab.
 unseen bash -c 'H="$A --config $PWD/hiding"; $M $H --port 24541 --seconds 7 --shot $PWD/hidden.bmp & sleep 3; python3 -I press.py click 90 133; python3 -I press.py click 1280 48; wait; cat hiding/hidden
@@ -75,6 +77,7 @@ ssh "$headset" "cat $there/hiding.txt" > "$out/hiding.log"
 ssh "$headset" "cat $there/closing.txt" > "$out/closing.log"; ssh "$headset" "cat $there/menu.txt" > "$out/menu.log"
 [ "$(grep -E "^(grid: closes|closed with|still open|the grid stays|done)" "$out/closing.log" | tr '\n' ';')" = "grid: closes all panels;closed with the others;closed with the others;closed with the others;the grid stays;done;" ] && echo "ok    Close all closes the windows, and not the grid" || { echo "FAIL  Close all"; cat "$out/closing.log"; bad=1; }
 [ "$(grep -E "^(closed with|ended:)" "$out/menu.log" | tr '\n' ';')" = "closed with the others;ended: 0;" ] && echo "ok    the Mac's menu closes a window" || { echo "FAIL  the Mac's menu closes no window"; cat "$out/menu.log"; bad=1; }
+ssh "$headset" "cat $there/close.txt" > "$out/close.log"; [ "$(grep -c "^ok " "$out/close.log")" = 2 ] && echo "ok    a window closes at once, also when the Mac doesn't answer" || { echo "FAIL  closing a window"; cat "$out/close.log"; bad=1; }
 ssh "$headset" "cat $there/mark" > "$out/mark"
 read -r r g b _ < "$out/mark"; [ "$g" -gt $((r + 40)) ] && echo "ok    a later start knows which windows are open" || { echo "FAIL  a later start doesn't know which windows are open"; bad=1; }
 grep -q "^edges: clear;edges: clear;edges: one closed;edges: black again;$" "$out/mark" && echo "ok    the panels' edges are clear until the last one closes" || { echo "FAIL  the panels' edges"; cat "$out/mark"; bad=1; }

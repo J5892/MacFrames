@@ -65,12 +65,17 @@ public:
     std::atomic<bool> software{options.software};
     std::atomic<int> received{0};
 
-    Stream(std::string window, Uint32 event) : window(std::move(window)), event(event), wake(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)), thread([this] { run(); }) {}
-    ~Stream() {
+    Stream(std::string window, Uint32 event) : window(std::move(window)), event(event), wake(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)), thread([this] { run(); ended = true; }) {}
+
+    // Says goodbye to the Mac, if that's quick. On a broken or slow connection the thread can be in the middle
+    // of a call that takes 10 seconds or more (finding the Mac, connecting), so it isn't waited for: it ends
+    // with the process, and this object has to stay until then.
+    void leave() {
         stopping = true;
         poke();
-        thread.join();
-        close(wake);
+        for (const double end = now() + 0.5; !ended && now() < end;) SDL_Delay(5);
+        if (!ended) say("stream: closed without a goodbye, the Mac doesn't answer");
+        thread.detach();
     }
 
     void command(const std::string &c) {
@@ -124,7 +129,7 @@ private:
     bool fresh = false, live = false;
     std::pair<int, int> told{0, 0};     // the size the Mac counts the pointer's place from
     std::string message = "Connecting to your Mac…", name;
-    std::atomic<bool> stopping{false}, restart{false};
+    std::atomic<bool> stopping{false}, restart{false}, ended{false};
     uint64_t stream = 0;
     std::pair<int, int> refused{0, 0};  // a size the hardware decoder gave no picture of (a tiny one, say)
     std::thread thread;                 // (last: it uses all the others)
@@ -529,7 +534,7 @@ static int show() {
     setIcon(window);
     SDL_SetX11EventHook(onX, nullptr);
     Drawing screen;
-    Stream stream(options.window, pictureEvent);
+    Stream &stream = *new Stream(options.window, pictureEvent);   // (it runs until the process ends: see leave)
     Room room([&](const std::string &c) { stream.command(c); });
     Picture current;
     std::set<int> buttons;
@@ -650,6 +655,9 @@ static int show() {
             report = now(), drawn = 0;
         }
     }
+    SDL_HideWindow(window);   // (the panel goes at once)
+    SDL_SyncWindow(window);
+    stream.leave();
     return 0;
 }
 
