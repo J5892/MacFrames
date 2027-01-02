@@ -37,11 +37,11 @@ unseen bash -c '$M $A --port 24541 --seconds 7 --shot $PWD/grid.bmp & sleep 3; p
 # The button for an app's menus: on for Notes, off for the others. The pointer stays on it.
 unseen bash -c '$M $A --port 24541 --seconds 6 --shot $PWD/menus.bmp & sleep 3; python3 -I press.py click 120 178; wait' > menus.txt 2>&1 &
 # A window, and a grid that's another start of the app: it knows of the window, and leaves the panels' edges as they are when it closes first.
-unseen bash -c '$M $A --port 24531 --window "{00000003-4d57-8000-0000-000000000000}" --seconds 8 --shot $PWD/other.bmp & sleep 2
-    $M $A --port 24541 --seconds 3 --shot $PWD/second.bmp; echo "edges: one closed"; wait' > second.txt 2>&1 &
+unseen bash -c '$M $A --port 24531 --window "{00000003-4d57-8000-0000-000000000000}" --seconds 14 --shot $PWD/other.bmp & sleep 2
+    $M $A --port 24541 --seconds 8 --shot $PWD/second.bmp; echo "edges: one closed"; wait' > second.txt 2>&1 &
 # Three windows, and a grid that's another start of the app: its "Close all" closes them, and only them.
 unseen bash -c 'for i in 3 4 5; do $M $A --port 24531 --window "{0000000$i-4d57-8000-0000-000000000000}" --title closing & done; panels=$(jobs -p); sleep 3
-    $M $A --port 24541 --seconds 6 --shot $PWD/closing.bmp & grid=$!; sleep 3; python3 -I press.py click 455 50; sleep 1
+    $M $A --port 24541 --seconds 11 --shot $PWD/closing.bmp & grid=$!; sleep 8; python3 -I press.py click 455 50; sleep 1
     for p in $panels; do kill -0 $p 2>/dev/null && echo "still open"; done; kill -0 $grid && echo "the grid stays"; wait $grid; kill $panels 2>/dev/null; echo done' > closing.txt 2>&1 &
 # A window that's closed from the Mac's menu: at once, without a word about it.
 unseen bash -c 'timeout 8 $M $A --port 24541 --window "{0000000c-4d57-8000-0000-000000000000}"; echo "ended: $?"' > menu.txt 2>&1 &

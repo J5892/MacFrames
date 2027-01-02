@@ -1,5 +1,6 @@
 # For the tests on the headset: which headset, and which of the app's two builds there.
-app=/home/steamos/.local/share/macframes/macframes
+# (APP: another place it was built in)
+app=${APP:-/home/steamos/.local/share/macframes/macframes}
 if [ "${1:-}" = --flatpak ]; then
     shift
     # (it may see the tests' folders, and the gamescopes they draw to nothing with, which come after the headset's own)

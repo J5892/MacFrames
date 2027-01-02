@@ -28,6 +28,7 @@ GitHub builds both apps and runs `build/room`, `pair.js` and `run.js` for every 
 - `build/room`: which panel is next to which, and which one is looked at, with made-up panels.
 - `tests/update.sh` and `tests/update-headset.sh steamos@ADDRESS`: each app replaces an older made-up version of itself, and with nothing it shouldn't. They need the certificate, and the key for the Flatpak.
 - `tests/vr.sh --flatpak steamos@ADDRESS`: whether the installed Flatpak can talk to SteamVR.
+- `tests/close.py COMMAND...`: a window of the headset app closes at once, also when the Mac doesn't answer. On any Linux with an X display (`xvfb-run`); `tests/headset.sh` runs it too.
 - `tests/headset.sh` and `tests/pairing.sh`: the headset app, out of sight on the headset, with made-up keys, windows and pictures. They need `./build.sh`, and `headset/install.sh --files` or, with `--flatpak`, the Flatpak installed there.
 - `node tests/real.js` with `picture`, `bubble`, `menus`, `cursor` or `input`: a real window and the tests' build of the app, `build/tests/MacFrames.app`. It has the installed app's permissions if both are signed with the same certificate. `picture` brings the test window to the front for a moment, `bubble` doesn't, `menus` is the strip with an app's menus, `cursor` takes the pointer for a quarter of a minute, and `input` the pointer and keyboard for half a minute.
 

@@ -8,6 +8,8 @@ X.XOpenDisplay.restype, X.XDefaultRootWindow.restype, X.XInternAtom.restype = c.
 X.XDefaultRootWindow.argtypes, X.XInternAtom.argtypes = [c.c_void_p], [c.c_void_p, c.c_char_p, c.c_int]
 X.XQueryTree.argtypes = [c.c_void_p, c.c_ulong] + [c.c_void_p] * 4
 X.XFetchName.argtypes, X.XSendEvent.argtypes = [c.c_void_p, c.c_ulong, c.c_void_p], [c.c_void_p, c.c_ulong, c.c_int, c.c_long, c.c_void_p]
+class Looks(c.Structure): _fields_ = [('a', c.c_int * 6), ('visual', c.c_void_p), ('root', c.c_ulong), ('b', c.c_int * 4), ('planes', c.c_ulong), ('pixel', c.c_ulong), ('under', c.c_int), ('map', c.c_ulong), ('installed', c.c_int), ('state', c.c_int), ('rest', c.c_long * 8)]
+X.XGetWindowAttributes.argtypes = [c.c_void_p, c.c_ulong, c.c_void_p]
 X.XFlush.argtypes = X.XFree.argtypes = [c.c_void_p]
 d = X.XOpenDisplay(None)
 assert d, 'no X display'
@@ -21,6 +23,10 @@ def named(name, inside=None):
         s = c.c_char_p()
         if X.XFetchName(d, w, c.byref(s)) and s.value == name.encode(): return w
         if deeper := named(name, w): return deeper
+
+def seen(window):   # (gamescope drops a window's panel when the window is hidden)
+    looks = Looks()
+    return bool(X.XGetWindowAttributes(d, window, c.byref(looks))) and looks.state == 2
 
 def close(window):
     e = Event()
@@ -57,16 +63,16 @@ def case(title, answers):
     threading.Thread(target=serve, daemon=True).start()
     app = sub.Popen(sys.argv[1:] + ['--host', '127.0.0.1', '--port', str(mac.getsockname()[1]), '--keys', work, '--pin', pin, '--config', work, '--window', 'x', '--title', title])
     window = until(lambda: named(title))
-    ok = bool(window) and came.wait(20)
+    ok = bool(window) and came.wait(20) and bool(until(lambda: seen(window)))
     time.sleep(1)
     start = time.time()
     if ok: close(window)
-    gone = ok and until(lambda: not named(title) or None, 30) and time.time() - start
+    gone = ok and until(lambda: not seen(window), 30) and time.time() - start
     try: app.wait(30)
     except sub.TimeoutExpired: app.kill()
     ended = time.time() - start
     time.sleep(.2)
-    good = ok and gone < 1 and ended < 2 and (not answers or b'quit' in heard[0])
+    good = ok and gone < .3 and ended < 2 and (not answers or b'quit' in heard[0])
     print('ok   ' if good else 'FAIL ', f'{title}: the window is gone after {gone or 0:.2f} s, the app after {ended:.2f} s' + (', with a goodbye' if b'quit' in heard[0] else ''), flush=True)
     return good
 
